@@ -1,0 +1,99 @@
+/* KPI concessions: strong contrast without changing the league theme or scores.
+   Loaded after styles.css; applies only to KPI cards whose metric concedes
+   a goal under the active league's strict > target rule. */
+.app-shell .match-score-bubble.is-goal-conceded {
+  border-color: rgba(255, 108, 129, .94);
+  background: linear-gradient(145deg, rgba(255, 69, 95, .25), rgba(39, 7, 25, .74));
+  box-shadow: inset 0 3px 0 #ff6478, 0 0 0 1px rgba(255, 100, 120, .16);
+}
+.app-shell .match-score-bubble.is-goal-conceded > strong {
+  color: #ff788a;
+  text-shadow: 0 0 14px rgba(255, 71, 101, .34);
+}
+.app-shell .match-score-bubble.is-goal-conceded > span {
+  color: #ffd4dc;
+}
+.app-shell .match-score-bubble .match-score-goal-warning {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 128, 147, .48);
+  border-radius: 5px;
+  background: rgba(117, 15, 39, .5);
+  color: #ffe0e5;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 900;
+  letter-spacing: .06em;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: uppercase;
+}
+@media (forced-colors: active) {
+  .app-shell .match-score-bubble.is-goal-conceded {
+    border: 3px solid Highlight;
+  }
+  .app-shell .match-score-bubble .match-score-goal-warning {
+    border: 1px solid Highlight;
+  }
+}
+
+
+/* The active match score now contains 2–6 selected KPIs, rather than four
+   hard-coded tiles. Keep compact pairs visually balanced and preserve
+   room for the extra two metrics in Celebration mode. */
+.match-scoreboard {
+  container: match-score / inline-size;
+}
+.app-shell .match-scoreboard .match-score-bubbles.score-count-2,
+.app-shell .match-scoreboard .match-score-bubbles.score-count-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.app-shell .match-scoreboard .match-score-bubbles.score-count-3,
+.app-shell .match-scoreboard .match-score-bubbles.score-count-5,
+.app-shell .match-scoreboard .match-score-bubbles.score-count-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.app-shell .match-scoreboard .match-score-bubbles .match-score-bubble {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app-shell .match-scoreboard .match-score-bubble.is-data-unavailable {
+  container-type: inline-size;
+}
+.app-shell .match-scoreboard .match-score-bubble.is-data-unavailable > strong {
+  max-width: 100%;
+  font-size: clamp(19px, 14cqw, 30px);
+  white-space: normal;
+}
+.app-shell .match-scoreboard .match-score-loading {
+  color: #c8dde9;
+  font-size: 13px;
+  text-align: center;
+}
+/* Three tracks need enough room for a complete unavailable-value label. */
+@container match-score (max-width: 28rem) {
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-3,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-5,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-3,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-5,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-2,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-3,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-4,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-5,
+  .app-shell .match-scoreboard .match-score-bubbles.score-count-6 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

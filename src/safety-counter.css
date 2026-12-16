@@ -1,0 +1,97 @@
+/* A.T. days appear as a normal slide inside the existing collective carousel.
+   Never create an extra full-width panel or alter carousel geometry. */
+.match-indicator-card.is-safety {
+  grid-template-rows: auto minmax(140px, 1fr) auto;
+  gap: 8px;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 18px;
+}
+.match-indicator-card.is-safety .match-indicator-title h3 {
+  font-size: 12px;
+  line-height: 1.3;
+}
+.safety-card-body { align-self: center; min-width: 0; }
+.safety-card-body .match-indicator-value {
+  white-space: nowrap;
+  font-size: clamp(60px, 7vw, 80px);
+  line-height: 1.06;
+}
+.safety-card-body .match-indicator-value.is-empty {
+  white-space: normal;
+  font-size: 19px;
+}
+.safety-card-unit { display: block; margin-top: 4px; color: #dff8e9; font-size: 12px; font-weight: 800; }
+.safety-card-footer {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid #c6e0f22b;
+}
+.safety-card-date-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 18px; min-width: 0; }
+.safety-card-last-date { min-width: 0; color: #d1e4ee; font-size: 10px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.safety-card-form { display: grid; gap: 5px; min-width: 0; }
+.safety-card-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.safety-card-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 5px; min-width: 0; }
+.safety-card-entry input,
+.safety-card-reason {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 31px;
+  padding: 4px 5px;
+  border: 1px solid #a8c6d4;
+  border-radius: 5px;
+  color: #10263a;
+  background: #fff;
+  font-size: 12px;
+  font-family: inherit;
+}
+.safety-card-entry button {
+  min-height: 31px;
+  padding: 4px 8px;
+  border: 1px solid #b6ebd2;
+  border-radius: 5px;
+  background: #b6ebd2;
+  color: #102a20;
+  font-size: 11px;
+  font-weight: 850;
+  cursor: pointer;
+}
+.safety-card-entry button:disabled { opacity: .48; cursor: default; }
+.safety-card-edit, .safety-card-cancel {
+  width: fit-content;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #d6f8e7;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.safety-card-cancel:disabled { opacity: .5; cursor: default; }
+.safety-card-edit:focus-visible, .safety-card-cancel:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.safety-card-reason { font-size: 11px; }
+.safety-card-feedback { margin: 0; font-size: 10px; line-height: 1.25; overflow-wrap: anywhere; }
+.safety-card-feedback.is-error { color: #ffe0d6; }
+.safety-card-feedback.is-success { color: #c5f6d9; }
+.safety-card-readonly { font-size: 10px; color: #d6e5ef; }
+.safety-card-footnote { font-size: 9px; line-height: 1.25; color: #d4e6ed; }
+@media (max-width: 380px) {
+  .match-indicator-card.is-safety { padding: 14px; }
+  .safety-card-body .match-indicator-value { font-size: 64px; }
+}

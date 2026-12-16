@@ -1,0 +1,67 @@
+name: Validate independent A-H pilot
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: v2-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:privacy
+      - run: pnpm audit
+      - run: pnpm lint
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm test:yellow
+      - run: pnpm test:engine
+      - run: pnpm test:pdf
+      - run: pnpm test:isolation
+      - run: pnpm test:persistence
+      - run: pnpm test:deploy
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:ui
+      - run: pnpm test:ui:responsive
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - run: docker build --platform linux/amd64 -t stef-match-center-v2:validation .
+      - run: docker image inspect --format '{{.Id}}' stef-match-center-v2:validation
+      - run: pnpm test:docker
+      # Independent resource ceilings, not paid hosting. No cache or artifact storage.
+      - name: Benchmark Render Free - 512 MiB and 0.1 CPU - three runs
+        id: free
+        continue-on-error: true
+        run: node scripts/docker-benchmark.mjs --memory=512 --cpus=0.1 --repetitions=3
+      - name: Diagnostic ceiling 1 GiB - not a hosting recommendation
+        id: diagnostic1
+        continue-on-error: true
+        run: node scripts/docker-benchmark.mjs --memory=1024 --cpus=0.1 --repetitions=1
+      - name: Diagnostic ceiling 2 GiB - not a hosting recommendation
+        id: diagnostic2
+        continue-on-error: true
+        run: node scripts/docker-benchmark.mjs --memory=2048 --cpus=0.1 --repetitions=1
+      - name: Require Free certification success
+        if: always()
+        env:
+          FREE_RESULT: ${{ steps.free.outcome }}
+        run: test "$FREE_RESULT" = success

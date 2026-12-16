@@ -1,0 +1,52 @@
+{
+  "name": "stef-match-center-v2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"vite\" \"STEF_BIND_HOST=127.0.0.1 node --watch server/index.mjs\"",
+    "dev:api": "STEF_BIND_HOST=127.0.0.1 node --watch server/index.mjs",
+    "dev:web": "vite",
+    "lint": "eslint . --max-warnings=0",
+    "build": "tsc -b && vite build",
+    "test": "node --test scripts/*.test.mjs",
+    "test:pdf": "node --test scripts/pdf-106j.test.mjs scripts/pdf-owned-bytes.test.mjs scripts/data-integrity.test.mjs",
+    "test:deploy": "node --test scripts/v2-integration.test.mjs",
+    "test:ui": "playwright test --project=desktop --project=tablet --project=mobile",
+    "test:ui:responsive": "playwright test --project=responsive",
+    "preview": "vite preview",
+    "start": "node server/index.mjs",
+    "test:yellow": "node --test scripts/yellow-temperature.test.mjs scripts/yellow-card-certification.test.mjs",
+    "test:engine": "node --test tests/engine/*.test.mjs",
+    "test:privacy": "node scripts/verify-pilot-source.mjs",
+    "test:docker": "node scripts/docker-smoke.mjs",
+    "test:isolation": "node --test scripts/api-security.test.mjs scripts/agencies.test.mjs scripts/pilot-config.test.mjs",
+    "test:persistence": "node --test scripts/v2-integration.test.mjs tests/engine/lot12-storage.test.mjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "concurrently": "^9.2.0",
+    "express": "^5.3.0",
+    "lucide-react": "^0.539.0",
+    "multer": "^2.5.0",
+    "pdf-parse": "1.1.1",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "vite": "^7.3.7",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^24.3.0",
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.1.7",
+    "eslint": "^10.10.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
+    "globals": "^17.12.0",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.70.0"
+  },
+  "packageManager": "pnpm@11.25.0"
+}

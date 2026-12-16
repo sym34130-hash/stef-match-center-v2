@@ -1,0 +1,21 @@
+# Free pilot only. Do not apply before explicit deployment authorization.
+services:
+  - type: web
+    name: stef-match-center-v2
+    runtime: docker
+    branch: main
+    region: frankfurt
+    plan: free
+    autoDeploy: false
+    healthCheckPath: /api/health
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STEF_DATA_DIR
+        value: /tmp/stef-match-center-v2/agencies
+      - key: STEF_UPLOAD_LIMIT_MB
+        value: 20
+      - key: STEF_AGENCIES_JSON
+        sync: false

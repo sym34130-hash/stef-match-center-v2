@@ -1,0 +1,16 @@
+node_modules
+dist/
+data/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+test-results/
+playwright-report/
+artifacts/
+coverage/
+*.log
+*.patch
+*.xlsx
+*.pdf
+.DS_Store
