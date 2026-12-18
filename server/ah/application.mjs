@@ -13,7 +13,6 @@ import {normalizePerformanceCriteria,normalizeTimeRange,normalizeSnapshotContrac
 const profiles=JSON.parse(fs.readFileSync(new URL('../../config/operational-profiles.json',import.meta.url)));
 const cache=new Map();
 export const candidateCacheState=()=>({entries:cache.size,limit:8});
-const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 const iso=d=>new Date(Date.UTC(1899,11,30)+d*86400000).toISOString().slice(0,10);
 const minute=s=>Math.floor(Math.round(s%1*86400)/60);
 const textMinute=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
@@ -54,7 +53,7 @@ function rejectIdenticalOperations(rows, cells) {
       return cell?.t === "e" ? ["error", cell.v] : v;
     }));
     const first = seen.get(identity);
-    if (first) throw new Error("Doublon exact dans Données, lignes " + first + " et " + (index + 2)
+    if (first) throw new Error("Doublon exact dans l’onglet source, lignes " + first + " et " + (index + 2)
       + ". Vérifie ces opérations dans le fichier source. Le dernier match est conservé.");
     seen.set(identity, index + 2);
   }
@@ -80,13 +79,12 @@ function checkServiceDates(serials, referencePeriod, operationalDay) {
       && serials.some(t => Math.floor(t) === current + 1 && minute(t) <= referencePeriod.endMinutes)) {
     return "Une opération isolée de la nuit précédente figure dans l’extraction. Elle est conservée. Vérifie sa date avant le brief.";
   }
-  throw new Error("Plusieurs services détectés dans Données. Importe un seul service à la fois. Le dernier match est conservé.");
+  throw new Error("Plusieurs services détectés dans l’onglet source. Importe un seul service à la fois. Le dernier match est conservé.");
 }
 
 function identify(buffer, agency, periodInput) {
-  const { book } = operationalWorkbook(buffer);
-  const sheet = book.Sheets["Données"];
-  if (!sheet) throw new Error("Onglet Données absent.");
+  const { book, name, sourceProfile } = operationalWorkbook(buffer);
+  const sheet = book.Sheets[name];
   const values = XLSX.utils.sheet_to_json(sheet, {
     header: 1, range: "A1:H" + (XLSX.utils.decode_range(sheet["!ref"] ?? "A1").e.r + 1), defval: "",
   });
@@ -127,9 +125,8 @@ function identify(buffer, agency, periodInput) {
   profile.agencyCode = agency;
   profile.dzPivotScope = "retained-import";
 
-  const temperature = norm(values[0]?.[7]).includes("temperature");
-  profile.sourceProfile = temperature ? "temperature-h-v1" : "legacy-filter-h-v0";
-  const temperatureCellTypes = temperature
+  profile.sourceProfile = sourceProfile;
+  const temperatureCellTypes = sourceProfile === "temperature-h-v1"
     ? Object.fromEntries(sourceRows.map((_, i) => [i + 2, sheet["!data"]?.[i + 1]?.[7]?.t]))
     : {};
   return {
@@ -209,7 +206,7 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
   if (resolvedKey !== key) cache.set(resolvedKey, cachedSnapshot);
   while (cache.size > 8) cache.delete(cache.keys().next().value);
   return {ok:true,snapshot};
- }catch(error){return {ok:false,error:{title:'FICHIER NON IMPORTÉ',message:error.message,action:'Vérifie les colonnes brutes Données!A:H.'}};}
+ }catch(error){return {ok:false,error:{title:'FICHIER NON IMPORTÉ',message:error.message,action:'Vérifie les colonnes brutes A:H de l’onglet à importer.'}};}
 }
 export function buildCompositionViewFromWorkbook(buffer,sourceName,agency,params={}){
  const result=buildSnapshotFromWorkbook(buffer,sourceName,agency,params);

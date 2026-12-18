@@ -28,9 +28,6 @@
 .diagnostic-secondary { grid-area: secondary; }
 .diagnostic-ranking { grid-area: ranking; }
 .diagnostic-footer { grid-area: footer; }
-/* Match the existing 680px card minimum without enlarging historical slides. */
-.match-page:not(.is-celebration-mode) .operational-diagnostic-card,
-.match-page:not(.is-celebration-mode) .operational-charts-carousel .reception-quality-card { max-height: 680px; overflow-y: auto; }
 .analysis-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .analysis-heading h3 { margin: 0; font-size: 20px; line-height: 1.2; }
 .analysis-heading p, .analysis-provenance { margin: 5px 0 0; color: #52657d; font-size: 13px; line-height: 1.45; }
@@ -83,27 +80,21 @@
 .diagnostic-detail-stats dd { margin: 3px 0 0; font-weight: 800; }
 .reception-hourly-analysis { flex-shrink: 0; min-width: 0; width: 100%; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; box-sizing: border-box; }
 .operational-charts-carousel .reception-hourly-analysis .analysis-heading h3 { font-size: 17px; color: var(--navy-900); }
-.reception-hour-chart { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 8px; padding: 10px 0 30px; }
+.reception-hour-chart { display: grid; grid-template-columns: 38px minmax(min-content, 1fr); gap: 8px; padding: 10px 0 46px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .reception-hour-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: 11px; color: #52657d; }
 .reception-hour-plot { position: relative; height: 150px; background: repeating-linear-gradient(to top, #dce6f1 0 1px, transparent 1px 50%); border-bottom: 1px solid #aebed1; }
 .reception-hour-bars { display: grid; gap: 4px; height: 100%; }
 .reception-hour-button { position: relative; min-width: 0; width: 100%; height: 100%; border: 0; border-radius: 4px; padding: 0; color: var(--navy-900); background: transparent; cursor: pointer; font-family: inherit; }
-.reception-hour-bar { position: absolute; bottom: 0; left: 22%; right: 22%; height: var(--bar-height); background: #20856b; border-radius: 4px 4px 0 0; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
-.reception-hour-bar-volume { display: block; color: #fff; font-size: 11px; font-weight: 900; line-height: 1.1; padding-bottom: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; text-shadow: 0 1px 1px #0006; }
-/* On narrow screens, reserve the whole column width for the number of positions. */
-@media (max-width: 700px) {
-  .reception-hour-bar { left: 1px; right: 1px; }
-  .reception-hour-bar-volume { font-size: 9px; letter-spacing: -.03em; }
-}
+.reception-hour-bar { position: absolute; bottom: 0; left: 22%; right: 22%; height: var(--bar-height); background: #20856b; border-radius: 4px 4px 0 0; }
+/* A short bar can be smaller than one digit. Keep volumes on their own row. */
+.reception-hour-bar-volume { position: absolute; top: calc(100% + 5px); inset-inline: 0; font-size: 11px; font-weight: 900; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .reception-hour-button.is-over-target .reception-hour-bar { background: #ba4050; }
 .reception-hour-button.is-selected { background: #1d4e8910; box-shadow: inset 0 0 0 1px #1d4e89; }
-/* Keep the mean DURATION above the bar and dashed target;
-   the number of distinct positions stays inside the colored column. */
+/* Keep the mean duration above both the bar and the dashed target. */
 .reception-hour-value { position: absolute; bottom: max(calc(var(--bar-height) + 6px), calc(var(--target-height) + 10px)); left: 0; right: 0; z-index: 2; font-size: 12px; line-height: 1.2; font-weight: 800; white-space: nowrap; overflow: visible; pointer-events: none; font-variant-numeric: tabular-nums; text-align: center; }
-.reception-hour-button.is-unavailable .reception-hour-value { bottom: 4px; }
 .reception-hour-value-unit { font-weight: 700; font-size: .8em; }
-.reception-hour-label { position: absolute; top: calc(100% + 6px); left: 0; right: 0; font-size: 12px; line-height: 1.3; }
+.reception-hour-label { position: absolute; top: calc(100% + 22px); left: 0; right: 0; font-size: 12px; line-height: 1.3; }
 .reception-hour-target { position: absolute; bottom: var(--target-height); left: 0; right: 0; border-top: 2px dashed #1d4e89; pointer-events: none; z-index: 1; }
 .reception-hour-detail { display: flex; flex-wrap: wrap; gap: 6px 18px; min-height: 42px; font-size: 12px; line-height: 1.5; align-content: start; }
 .reception-hour-detail > span { color: #52657d; }
@@ -149,9 +140,8 @@
   .diagnostic-trip-main b { font-size: 14px; }
   .diagnostic-detail-button { height: 44px; }
   .reception-hour-bars { gap: 2px; }
-  .reception-hour-chart { grid-template-columns: 30px minmax(0, 1fr); gap: 4px; }
+  .reception-hour-chart { grid-template-columns: 30px minmax(min-content, 1fr); gap: 4px; }
   .reception-hour-value, .reception-hour-label { font-size: 11px; }
-  .reception-hour-bar-volume { font-size: 9px; }
   .reception-hour-value-unit { display: none; }
   .reception-hour-unit { display: none; }
   .reception-hourly-analysis .analysis-provenance { overflow-wrap: anywhere; }
@@ -159,13 +149,9 @@
   .operational-charts-carousel .reception-quality-card .loading-quality-heading { flex-wrap: wrap; }
   .diagnostic-footer .secondary-button { white-space: normal; text-align: left; }
 }
-.match-page.is-celebration-mode .operational-diagnostic-card { max-height: 100%; padding: 18px; gap: 10px; }
+.match-page.is-celebration-mode .operational-diagnostic-card { padding: 18px; gap: 10px; }
 .match-page.is-celebration-mode .operational-diagnostic-card .diagnostic-top5 { gap: 7px; }
 .match-page.is-celebration-mode .operational-diagnostic-card .diagnostic-metrics { padding-block: 10px; }
-@media (max-width: 900px) {
-  .match-page.is-celebration-mode .operational-charts-carousel .operational-diagnostic-card,
-  .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card { max-height: 680px; overflow-y: auto; }
-}
 @media (min-width: 901px) {
   .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card {
     display: grid;
@@ -181,8 +167,7 @@
   .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card > .duel-quality-details,
   .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card > .loading-quality-empty { grid-column: 1; }
   .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card .loading-quality-overview { grid-template-columns: minmax(90px, 140px) minmax(0, 1fr); gap: 14px; margin: 8px 0 0; width: 100%; }
-  .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card .loading-quality-pie { width: clamp(88px, 14vh, 140px); }
-  .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card .loading-quality-pie span { font-size: 28px; }
+  .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card .loading-quality-pie { width: 140px; }
   .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card .loading-quality-legend { gap: 12px; }
   .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card .loading-quality-legend span { font-size: 14px; }
   .match-page.is-celebration-mode .operational-charts-carousel .reception-quality-card .loading-quality-legend b { font-size: 12px; }
@@ -208,23 +193,16 @@
   .match-page.is-celebration-mode .operational-diagnostic-card .diagnostic-detail-button { height: 28px; }
   .match-page.is-celebration-mode .operational-diagnostic-card .diagnostic-bar-track { height: 10px; margin-top: 2px; }
 }
-@media (min-width: 901px) and (max-height: 820px) {
-  .match-page.is-celebration-mode .reception-hourly-analysis .reception-hour-plot { height: 100px; }
+@media (min-width: 901px) {
+  .match-page.is-celebration-mode .reception-hourly-analysis .reception-hour-plot { height: clamp(120px, 16svh, 205px); }
 }
 @media (max-width: 420px) {
   .diagnostic-metrics > div { column-gap: 4px; }
   .diagnostic-metrics dt { font-size: 12px; }
   .diagnostic-metrics dd { grid-row: 1; }
   .diagnostic-metrics small { grid-column: 1 / -1; grid-row: 2; }
-  .reception-hour-value { display: block; font-size: 9px; letter-spacing: -.02em; }
-  .reception-hour-chart { padding-bottom: 44px; }
-  .reception-hour-button:nth-child(even) .reception-hour-label { top: calc(100% + 20px); }
 }
 @media (max-width: 360px) {
-  /* Preserve legible duration and position labels instead of squeezing each hour. */
-  .reception-hour-chart { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
-  .reception-hour-plot { min-width: 360px; }
-  .reception-hour-value { font-size: 9px; letter-spacing: -.035em; }
   .operational-charts-carousel .loading-quality-card[aria-label="Qualité des chargements"] .loading-quality-pie,
   .operational-charts-carousel .centers-quality-card .loading-quality-pie { max-width: 100%; }
   .operational-charts-carousel .loading-quality-card[aria-label="Qualité des chargements"] .loading-quality-heading { flex-wrap: wrap; }
@@ -445,11 +423,38 @@
   gap: 12px;
   padding: 16px;
 }
+@media (min-width: 901px) {
+  .match-page.is-celebration-mode .operational-diagnostic-card.diagnostic-simple {
+    gap: clamp(12px, 2svh, 22px);
+    padding: clamp(16px, 2.4svh, 30px);
+  }
+  .match-page.is-celebration-mode .diagnostic-simple > :is(.diagnostic-essential, .diagnostic-priority) {
+    flex-grow: 1;
+    align-content: center;
+  }
+  .match-page.is-celebration-mode .diagnostic-simple .analysis-night { font-size: 13px; }
+  .match-page.is-celebration-mode .diagnostic-simple :is(.diagnostic-unknown b, .diagnostic-more > summary) { font-size: 16px; }
+  .match-page.is-celebration-mode .diagnostic-simple :is(.diagnostic-unknown, .diagnostic-essential-copy) small { font-size: 14px; }
+}
+@media (min-width: 901px) and (max-height: 899px) {
+  .match-page.is-celebration-mode .operational-diagnostic-card.diagnostic-simple {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(min-content, 1fr);
+    grid-template-areas: "heading heading";
+  }
+  .match-page.is-celebration-mode .diagnostic-simple > :is(.diagnostic-unknown, .diagnostic-more) { grid-column: 1 / -1; }
+}
+@media (min-width: 1200px) and (max-height: 899px) {
+  .match-page.is-celebration-mode .diagnostic-priority-action { grid-column: 2; grid-row: 1 / 3; align-self: center; justify-self: end; }
+}
 @media (max-width: 700px) {
   .operational-diagnostic-card.diagnostic-simple { padding: 14px; gap: 12px; }
-  .diagnostic-essential { padding: 14px; gap: 12px; }
+  .diagnostic-essential { padding: 14px; gap: 12px; flex-wrap: wrap; }
+  .diagnostic-essential-copy { flex: 1 1 11rem; }
   .diagnostic-big-number { min-width: 50px; font-size: clamp(36px, 10vw, 52px); }
   .diagnostic-essential-copy > span { font-size: 17px; }
   .diagnostic-priority { padding: 14px; }
+  .diagnostic-priority-action { max-width: 100%; padding-inline: 10px; }
   .diagnostic-priority-line strong { font-size: 23px; }
 }

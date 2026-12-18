@@ -2373,15 +2373,16 @@ function MatchSheet({ snapshot, session, causerieRevision, activeLeague, liveSco
         </div>
 
         <div className="match-stat-grid">
-          <ReceptionScopeControls scope={snapshot.receptionScope} loadingScope={snapshot.loadingScope}
-            canEdit={session.agency.canImport} pending={pendingReceptionCode} pendingLoading={pendingLoadingCode}
-            onChange={handleReceptionExclusionChange} onLoadingChange={handleLoadingExclusionChange} />
           <OperationalChartsCarousel
             snapshot={snapshot}
             canEditTravelScope={session.agency.canImport}
             onToggleTravel={handleTravelExclusionChange}
             pendingTravelCode={pendingTravelCode}
-          />
+          >
+            <ReceptionScopeControls scope={snapshot.receptionScope} loadingScope={snapshot.loadingScope}
+              canEdit={session.agency.canImport} pending={pendingReceptionCode} pendingLoading={pendingLoadingCode}
+              onChange={handleReceptionExclusionChange} onLoadingChange={handleLoadingExclusionChange} />
+          </OperationalChartsCarousel>
         </div>
       </section>
       <section className={`match-brief-slide ${slideClass(3)}`} aria-hidden={activeSlide !== 3} inert={activeSlide !== 3} aria-roledescription="diapositive" aria-label="4 sur 4 : Brief équipe">
@@ -2444,7 +2445,7 @@ function MatchSheet({ snapshot, session, causerieRevision, activeLeague, liveSco
 
 type TravelScopeToggle = (travelCode: string, excluded: boolean) => Promise<void>;
 
-function OperationalChartsCarousel({ snapshot, canEditTravelScope, onToggleTravel, pendingTravelCode }: { snapshot: Snapshot; canEditTravelScope: boolean; onToggleTravel: TravelScopeToggle; pendingTravelCode: string | null }) {
+function OperationalChartsCarousel({ snapshot, canEditTravelScope, onToggleTravel, pendingTravelCode, children }: { snapshot: Snapshot; canEditTravelScope: boolean; onToggleTravel: TravelScopeToggle; pendingTravelCode: string | null; children: ReactNode }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLElement | null>>([]);
@@ -2534,6 +2535,7 @@ function OperationalChartsCarousel({ snapshot, canEditTravelScope, onToggleTrave
         </details>
       )}
       <div className="operational-charts-carousel-toolbar">
+        {children}
         <span className="operational-charts-carousel-counter" aria-live="polite">{activeIndex + 1} / {cards.length}</span>
         <div className="operational-charts-carousel-actions">
           <button type="button" className="icon-button" onClick={() => goToSlide(activeIndex - 1)} aria-label="Graphique précédent" title="Graphique précédent">
@@ -4859,12 +4861,12 @@ function GuideView({ snapshot, leagueConfigs, onNavigate }: { snapshot: Snapshot
               <ol className="guide-steps">
                 <li><b>Ouvrez la dernière version fiable du classeur.</b><span>Utilisez la base qui contient les données opérationnelles les plus récentes.</span></li>
                 <li><b>Faites une copie du fichier.</b><span>Dans Excel : Fichier → Enregistrer sous, puis donnez un nom clair à la copie, par exemple <code>HM_58_match_2026-09-07.xlsx</code>.</span></li>
-                <li><b>Actualisez les données source dans la copie.</b><span>Conservez l’onglet <strong>Données</strong> et les colonnes source <strong>A:H</strong> dans l’ordre prévu. Les colonnes calculées et les TCD ne sont pas nécessaires à la V2.</span></li>
+                <li><b>Actualisez les données source dans la copie.</b><span>Le nom de l’onglet est libre. La V2 reconnaît les en-têtes <strong>A:H</strong> sur la première ligne. Les colonnes calculées et les TCD ne sont pas nécessaires à la V2.</span></li>
                 <li><b>Conservez la structure A:H.</b><span>Les sept premières colonnes décrivent les opérations. H contient la température lorsqu’elle est disponible ; les anciens fichiers A:G restent acceptés, avec le contrôle température indisponible.</span></li>
               <li><b>Enregistrez au format .xlsx.</b><span>Le site accepte le classeur Excel <strong>.xlsx</strong> dans la zone Excel. Le rapport PDF 106J se dépose séparément dans la zone dédiée.</span></li>
               </ol>
               <div className="guide-excel-howto">
-                <div><span className="guide-subtitle">Méthode simple pour remplacer les données</span><strong>Copier la base actualisée dans l’onglet Données</strong></div>
+                <div><span className="guide-subtitle">Méthode simple pour remplacer les données</span><strong>Copier la base actualisée dans l’onglet source</strong></div>
                 <ol className="guide-steps compact">
                   <li><b>Repérez les colonnes source par leur en-tête.</b><span>Comparez l’extrait et le modèle de votre agence. Respectez l’ordre A:H et les en-têtes indiqués ci-dessous.</span></li>
                   <li><b>Effacez seulement les anciennes valeurs source, sous les en-têtes.</b><span>Incluez les anciennes lignes au-delà de la taille du nouvel extrait. Conservez les sept colonnes opérationnelles et la température disponible.</span></li>
@@ -4873,21 +4875,21 @@ function GuideView({ snapshot, leagueConfigs, onNavigate }: { snapshot: Snapshot
                 </ol>
               </div>
               <div className="guide-clear-warning"><AlertTriangle size={21} /><div><strong>Ne mélangez pas ancien et nouvel extrait</strong><span>Les anciennes lignes restantes peuvent fausser les indicateurs. Effacez leurs valeurs dans la copie avant de coller la nouvelle extraction A:H. Conservez toujours votre fichier original.</span></div></div>
-              <div className="guide-formula-note"><FileCheck2 size={20} /><div><strong>La source V2 est Données!A:H</strong><span>Les dates doivent être de vraies dates/heures Excel, pas du texte. La V2 recalcule les indicateurs sans utiliser les formules ni les TCD. H manquant rend le contrôle température indisponible ; une température numérique zéro reste une mesure valide.</span></div></div>
-              <div className="guide-field-block"><span className="guide-subtitle">Champs à préserver dans l’onglet Données</span><div className="guide-field-list">{["Opérateur", "Date/Heure de début d’opération", "Type d’opération", "N° Position", "Code Voyage", "Agence Segment", "Type Segment", "Température saisie (H, si disponible)"].map((field) => <span key={field}>{field}</span>)}</div><small>Conservez A:G dans cet ordre et H pour la température lorsqu’elle existe. Les colonnes supplémentaires ne pilotent pas le calcul.</small></div>
+              <div className="guide-formula-note"><FileCheck2 size={20} /><div><strong>La V2 lit les colonnes A à H</strong><span>Les dates doivent être de vraies dates/heures Excel, pas du texte. La V2 recalcule les indicateurs sans utiliser les formules ni les TCD. H manquant rend le contrôle température indisponible ; une température numérique zéro reste une mesure valide.</span></div></div>
+              <div className="guide-field-block"><span className="guide-subtitle">En-têtes à conserver sur la première ligne</span><div className="guide-field-list">{["Opérateur", "Date/Heure de début d’opération", "Type d’opération", "N° Position", "Code Voyage", "Agence Segment", "Type Segment", "Température saisie (H, si disponible)"].map((field) => <span key={field}>{field}</span>)}</div><small>Conservez A:G dans cet ordre et H pour la température lorsqu’elle existe. Les colonnes supplémentaires ne pilotent pas le calcul.</small></div>
               <figure className="guide-excel-figure">
                 <img src="/excel-donnees-exemple.png" alt="Exemple synthétique des colonnes A:H pour la V2" />
                 <figcaption>Exemple entièrement fictif : A:G décrit les opérations et H contient les températures disponibles. Aucune donnée opérationnelle réelle n’est présentée.</figcaption>
               </figure>
               <div className="guide-shortcut-grid">
-                <GuideShortcut keys={["Ctrl", "F"]} title="Rechercher" text="Trouver rapidement Données, Code Voyage ou un nom." />
+                <GuideShortcut keys={["Ctrl", "F"]} title="Rechercher" text="Trouver rapidement un code voyage ou un nom." />
                 <GuideShortcut keys={["Ctrl", "S"]} title="Enregistrer" text="Sauvegarder la copie avant l’import." />
                 <GuideShortcut keys={["Ctrl", "Z"]} title="Annuler" text="Revenir en arrière après une mauvaise manipulation." />
               </div>
-              <div className="guide-warning"><AlertTriangle size={20} /><div><strong>À ne pas faire</strong><span>Ne modifiez pas les onglets de calcul ou de contrôle si vous ne savez pas à quoi ils servent. Pour le site, l’onglet clé est l’onglet <strong>Données</strong>.</span></div></div>
+              <div className="guide-warning"><AlertTriangle size={20} /><div><strong>Plusieurs onglets compatibles</strong><span>La V2 privilégie l’onglet <strong>Données</strong> si ses en-têtes sont conformes. En cas d’ambiguïté, gardez uniquement l’extraction à importer dans votre copie.</span></div></div>
               <div className="guide-mini-grid">
                 <GuideMiniCard icon={FileCheck2} title="À vérifier" text="Le fichier se termine par .xlsx" />
-                <GuideMiniCard icon={CheckCircle2} title="Nom exact" text="L’onglet s’appelle Données" />
+                <GuideMiniCard icon={CheckCircle2} title="Nom libre" text="Les en-têtes commencent en A1" />
                 <GuideMiniCard icon={CircleHelp} title="En cas de doute" text="Conservez l’original et importez une copie" />
               </div>
             </GuidePanel>
@@ -5096,10 +5098,10 @@ function GuideView({ snapshot, leagueConfigs, onNavigate }: { snapshot: Snapshot
               </div>
               <h3>Si quelque chose ne fonctionne pas</h3>
               <div className="guide-trouble-grid">
-                <GuideTrouble title="FICHIER NON IMPORTÉ" detail="Vérifiez que le fichier est bien .xlsx, que l’onglet s’appelle Données et que la ligne d’en-têtes n’a pas été supprimée." />
+                <GuideTrouble title="FICHIER NON IMPORTÉ" detail="Vérifiez le format .xlsx et l’ordre des colonnes à partir de la cellule A1. Le nom de l’onglet est libre." />
                 <GuideTrouble title="MATCH ACTUALISÉ avec alertes" detail="L’import a fonctionné. Ouvrez Excel, utilisez Ctrl + F ou les filtres pour retrouver les lignes signalées, puis décidez si elles doivent être corrigées." />
                 <GuideTrouble title="Aucun match après Actualiser" detail="Actualiser ne lit pas votre ordinateur. Retournez dans Import et réimportez le dernier fichier Excel complet." />
-                <GuideTrouble title="Onglet Données absent" detail="Utilisez le classeur complet contenant Données et sa ligne d’en-têtes. Ne renommez pas une feuille sans vérifier son contenu." />
+                <GuideTrouble title="Plusieurs onglets compatibles" detail="Nommez l’onglet du match « Données » ou gardez uniquement l’extraction à importer dans une copie du classeur." />
                 <GuideTrouble title="Mauvaise plage horaire" detail="Après avoir appliqué la plage horaire, vérifiez la date d’exploitation et le créneau affichés. Une plage dont l’heure de fin est antérieure à l’heure de début traverse minuit." />
                 <GuideTrouble title="Indicateur indisponible" detail="Vérifiez la valeur issue de l’Excel ou du 106J associé. Une donnée manquante rend le score incomplet ; elle ne compte ni comme 0 % ni comme un but encaissé." />
                 <GuideTrouble title="KPI sélectionné absent des bulles" detail="Vérifiez la ligue choisie, l’enregistrement du barème dans Administrateur et l’actualisation du MATCH. La simulation seule ne modifie pas le score." />
@@ -5112,7 +5114,7 @@ function GuideView({ snapshot, leagueConfigs, onNavigate }: { snapshot: Snapshot
                 <GuideTrouble title="Consignes non confirmées" detail="Vérifiez le message d’enregistrement. Sauvegarde locale uniquement ne garantit pas le partage ; un conflit exige de relire la version serveur avant de ressaisir." />
               </div>
               <div className="guide-limit-card"><strong>Aucune donnée après un redémarrage · Render Free</strong><p>Après une mise à jour ou un redémarrage du site, les imports, les barèmes personnalisés et les consignes du serveur peuvent disparaître. Réimportez votre Excel et votre PDF 106J, puis revérifiez le score, les ligues, le brief et le profil PDF.</p><p>L’hébergement actuel ne garantit pas de stockage persistant. Aucune sauvegarde ni restauration automatique n’est promise ; conservez les fichiers sources et les consignes importantes en dehors du site.</p></div>
-              <div className="guide-callout info"><CircleHelp size={20} /><span>En cas de blocage, revenez à la règle de base : conserver l’original Excel, préparer une copie avec l’onglet <strong>Données</strong> actualisé, puis refaire un import complet.</span></div>
+              <div className="guide-callout info"><CircleHelp size={20} /><span>En cas de blocage, revenez à la règle de base : conserver l’original Excel, préparer une copie avec une seule extraction actualisée, puis refaire un import complet.</span></div>
             </GuidePanel>
           )}
           <div className="guide-step-footer">
@@ -5186,7 +5188,7 @@ function ImportView({ session, onImported, onOpenMatch }: { session: Session; on
     if (!file) {
       setState("error");
       setMessage(kind === "excel" ? "Sélectionne un fichier Excel .xlsx." : "Sélectionne un rapport PDF 106J.");
-      setDetails([kind === "excel" ? "Fichier attendu : classeur Excel avec l'onglet Données." : "Le PDF doit contenir les indicateurs journaliers SIE.106J."]);
+      setDetails([kind === "excel" ? "Choisis un classeur .xlsx avec les en-têtes en première ligne, à partir de A1." : "Le PDF doit contenir les indicateurs journaliers SIE.106J."]);
       return;
     }
     if (state === "uploading") return;
@@ -5251,7 +5253,7 @@ function ImportView({ session, onImported, onOpenMatch }: { session: Session; on
         </div>
       </div>
       <div className="import-sources">
-        <ImportSourceDropZone file={excelFile} accept=".xlsx" icon={FileSpreadsheet} title="1. Excel du match" emptyLabel="Déposer ou sélectionner le fichier .xlsx" detail="Source des opérations, joueurs, positions et scores." inputRef={excelInputRef} onFile={(next) => { setExcelFile(next); setAgencyConfirmation(null); setState("idle"); setMessage(""); }} />
+        <ImportSourceDropZone file={excelFile} accept=".xlsx" icon={FileSpreadsheet} title="1. Excel du match" emptyLabel="Déposer ou sélectionner le fichier .xlsx" detail="Nom d’onglet libre · En-têtes en A1:H1 ou A1:G1 pour les anciens fichiers." inputRef={excelInputRef} onFile={(next) => { setExcelFile(next); setAgencyConfirmation(null); setState("idle"); setMessage(""); }} />
         <ImportSourceDropZone file={pdfFile} accept=".pdf" icon={FileCheck2} title="2. PDF 106J" emptyLabel="Déposer ou sélectionner le rapport PDF 106J" detail="Taux journaliers et tonnages Distribution / Expédition." inputRef={pdfInputRef} onFile={(next) => { setPdfFile(next); setState("idle"); setMessage(""); }} />
       </div>
       <div className="import-actions import-source-actions">

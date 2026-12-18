@@ -25,7 +25,9 @@ L'application démarre vide. Les utilisateurs autorisés importent volontairemen
 
 ## Contrat de source
 
-`Données!A:H` : opérateur, date/heure Excel, type d'opération, position, code voyage, agence segment, type segment, température disponible. Les anciens formats A:G/H-filtre restent reconnus ; leur température est indisponible. Les colonnes calculées et les TCD ne pilotent pas les calculs.
+La V2 repère les en-têtes en première ligne, de A à H, quel que soit le nom de l’onglet. Elle attend dans cet ordre l’opérateur, la date/heure Excel, le type d’opération, la position, le code voyage, l’agence segment, le type segment et la température saisie. Les anciens formats A:G et H « Filtre opérateur » restent acceptés avec la température indisponible. Les colonnes calculées et les TCD ne pilotent pas les calculs.
+
+Si plusieurs onglets sont compatibles, la V2 utilise celui nommé `Données` s’il est conforme. Sinon, l’import est refusé pour éviter de mélanger deux extractions. Dans ce cas, nommez l’onglet choisi `Données` ou importez une copie ne contenant que l’extraction souhaitée.
 
 Les profils existants, leurs périmètres et exclusions sont conservés. Une nouvelle agence doit confronter ses extractions et son organisation au profil appliqué : le pilote ne constitue pas une certification universelle.
 

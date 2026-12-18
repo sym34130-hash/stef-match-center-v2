@@ -1,18 +1,9 @@
 import * as XLSX from "xlsx";
-import {operationalWorkbook} from "./workbook-source.mjs";
+import {isSourceProfile, operationalWorkbook} from "./workbook-source.mjs";
 import {boundedMemo,measurePhase} from "./performance.mjs";
 
-// Research-only. The reader accesses Données!A:H (or A:G for the explicit old
-// profile). No calculation reads pivot caches, I:U, other sheets or API state.
-const SOURCE_HEADERS = ["Opérateur", "Date/Heure de début d'opération", "Type d'opération",
-  "N° Position", "Code Voyage", "Agence Segment", "Type Segment"];
-const SOURCE_PROFILES = new Map([
-  ["temperature-h-v1", "Température saisie"],
-  ["legacy-filter-h-v0", "Filtre opérateur"],
-]);
+// Only A:H (A:G for the legacy profile) from the selected sheet enters calculations.
 const OPERATIONS = new Set(["CHG", "DECHG", "ZONAGE"]);
-const normalize = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-  .replace(/[’']/g, " ").replace(/[^a-zA-Z0-9]+/g, " ").trim().toLowerCase().replace(/\s+/g, " ");
 const value = raw => String(raw ?? "").trim();
 const paris = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit",
   day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -54,7 +45,7 @@ export function validateBusinessConfig(config) {
   if (!/^[a-z0-9-]{4,80}$/.test(config.configurationId ?? "")
     || !Number.isInteger(config.revision) || config.revision < 1)
     throw new Error("Identifiant et révision de configuration requis");
-  if (!SOURCE_PROFILES.has(config.sourceProfile)) throw new Error("Profil source inconnu");
+  if (!isSourceProfile(config.sourceProfile)) throw new Error("Profil source inconnu");
   if (!/^[A-Z0-9]{2,8}$/.test(config.agencyCode ?? "")) throw new Error("Agence invalide");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(config.referenceDate ?? "")) throw new Error("Date de référence requise");
   if (new Date(`${config.referenceDate}T00:00:00Z`).toISOString().slice(0, 10) !== config.referenceDate)
@@ -83,18 +74,10 @@ export function validateBusinessConfig(config) {
 
 export function parseConfiguredAh(buffer, config) {
   validateBusinessConfig(config);
-  // Read only sheet names first, then the operational sheet. Auxiliary sheets
-  // are not inputs and must not inflate the pilot server's working memory.
-  const {book, name} = operationalWorkbook(buffer);
+  const {book, name, sourceProfile} = operationalWorkbook(buffer);
+  if (sourceProfile !== config.sourceProfile) throw new Error("Profil A:H incompatible avec le classeur");
   const sheet = book.Sheets[name];
   const readRow = row => Array.from({ length: 8 }, (_, c) => sheet["!data"]?.[row]?.[c]?.v ?? "");
-  // An explicitly declared legacy profile has seven operational columns;
-  // H was calculated Filtre opérateur and is never an input. Permit a true
-  // A:G-only fixture without interpreting H as temperature.
-  const legacySevenColumns = config.sourceProfile === "legacy-filter-h-v0" && !value(readRow(0)[7]);
-  const expected = legacySevenColumns ? SOURCE_HEADERS : [...SOURCE_HEADERS, SOURCE_PROFILES.get(config.sourceProfile)];
-  if (expected.some((header, index) => normalize(readRow(0)[index]) !== normalize(header)))
-    throw new Error("Profil A:H incompatible avec le classeur");
   const rows = [], invalid = [];
   for (let i = 1, last = XLSX.utils.decode_range(sheet["!ref"] ?? "A1").e.r; i <= last; i++) {
     const raw = readRow(i).slice(0, config.sourceProfile === "legacy-filter-h-v0" ? 7 : 8);

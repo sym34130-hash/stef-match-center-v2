@@ -124,6 +124,71 @@ test("Lot 2 : camemberts lisibles, notamment 1180x640, sans élargir la toléran
   await info.attach("mesures-camemberts.json", { body: JSON.stringify(measurements, null, 2), contentType: "application/json" });
 });
 
+test("Lecture opérationnelle : les quatre cartes affichent leur contenu sans le comprimer", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await loginPilot(page, request, "P04");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("02 Feuille de match").click();
+  await page.evaluate(() => document.fonts.ready);
+  const card = page.locator(".operational-chart-slide.is-active > :first-child");
+  for (const mode of ["normal", "celebration"]) {
+    if (mode === "celebration") {
+      await button("Aller à Coup de sifflet final").click();
+      await button("Mode célébration").click();
+    }
+    await button("Aller à Statistiques du match").click();
+    for (const [width, height] of [...sizes, [1440, 768]]) {
+      await page.setViewportSize({ width, height });
+      for (const label of ["% déchargements dans le délai", "% duels gagnés", "% tirs cadrés", "Diagnostic opérationnel"]) {
+        const tab = page.getByRole("tab", { name: "Afficher " + label, exact: true });
+        await tab.click();
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        const result = await card.evaluate(panel => {
+          const overflow = (el: Element) => el.scrollHeight - el.clientHeight;
+          const viewport = panel.closest(".operational-charts-carousel-viewport")!;
+          const grid = panel.closest(".match-stat-grid")!;
+          const bounds = viewport.getBoundingClientRect();
+          const rect = panel.getBoundingClientRect();
+          const bars = [...panel.querySelectorAll(".reception-hour-bar-volume")];
+          return {
+            clipped: overflow(panel) > 1 || overflow(viewport) > 1
+              || [...panel.querySelectorAll(".performance-chart-viewport")].some(plot => overflow(plot) > 1),
+            tooWide: rect.left < bounds.left - 1 || rect.right > bounds.right + 1
+              || grid.scrollWidth > grid.clientWidth + 1 || panel.scrollWidth > panel.clientWidth + 1
+              || document.documentElement.scrollWidth > innerWidth + 1,
+            volumes: bars.length,
+            readable: bars.every(el => {
+              const volume = el.getBoundingClientRect();
+              const parent = el.parentElement!;
+              return parent.querySelector(".reception-hour-bar")!.getBoundingClientRect().bottom <= volume.top
+                && volume.bottom <= parent.querySelector(".reception-hour-label")!.getBoundingClientRect().top;
+            }),
+          };
+        });
+        const context = width + "×" + height + " " + mode + " " + label;
+        expect.soft(result.clipped, context).toBe(false);
+        expect.soft(result.tooWide, context).toBe(false);
+        if (label === "% duels gagnés") {
+          expect.soft(result.volumes, context).toBeGreaterThan(0);
+          expect.soft(result.readable, context).toBe(true);
+        }
+      }
+      if (width === 390 || (width === 1440 && height === 768)) {
+        await card.locator(".diagnostic-priority-action").click();
+        const detail = page.locator("dialog.operational-zonage-dialog");
+        await expect(detail).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(detail).toBeHidden();
+        const details = card.locator(".diagnostic-more");
+        await details.locator(":scope > summary").click();
+        await expect(details.locator(".diagnostic-ranking")).toBeVisible();
+        await details.locator(":scope > summary").click();
+      }
+    }
+  }
+});
+
 test("Température indisponible : la mention A:G reste lisible sur les 19 résolutions", async ({ page, request }, info) => {
   test.setTimeout(180_000);
   await loginPilot(page, request, "P04", { temperature: false });

@@ -4,11 +4,62 @@ import { createHash } from "node:crypto";
 
 
 import * as XLSX from "xlsx";
-import {pilotWorkbook} from "../tests/fixtures/pilot-workbook.mjs";
+import {headers, pilotRows, pilotWorkbook} from "../tests/fixtures/pilot-workbook.mjs";
 import { buildSnapshotFromWorkbook } from "../server/ah-engine.mjs";
 import { pdfAssociation, canUsePdfIndicators, normalizedAgencyId } from "../server/source-provenance.mjs";
 
 const reference = pilotWorkbook();
+
+function importSheets(sheets, params = {}) {
+  const book = XLSX.utils.book_new();
+  for (const [name, rows] of sheets) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name);
+  return buildSnapshotFromWorkbook(XLSX.write(book, { type: "buffer", bookType: "xlsx" }), "test.xlsx", "058", params);
+}
+
+test("l’onglet est reconnu par ses en-têtes et le snapshot métier ne dépend jamais de son nom", () => {
+  const full = [headers, ...pilotRows()];
+  const short = full.map(row => row.slice(0, 7));
+  const legacy = short.map((row, i) => [...row, i ? "x" : "Filtre opérateur"]);
+  for (const data of [full, short, legacy]) {
+    const ref = importSheets([["Données", data]]).snapshot;
+    for (const sheets of [
+      [["Page1", data]],
+      [["Synthèse", [["Total"]]], ["Quai 17 décembre", data]],
+      [["Données", [["Récapitulatif"]]], ["EXTRACTION", data]],
+    ]) {
+      const actual = importSheets(sheets);
+      assert.equal(actual.ok, true, actual.error?.message);
+      // Only upload metadata changes when the workbook is repackaged.
+      actual.snapshot.importedAt = ref.importedAt;
+      actual.snapshot.candidate.calculationSourceDigest = ref.candidate.calculationSourceDigest;
+      assert.deepEqual(actual.snapshot, ref);
+    }
+  }
+});
+
+test("aucun mélange entre onglets et aucun choix arbitraire entre deux extractions", () => {
+  const source = [headers, ...pilotRows()];
+  const other = [headers, ...pilotRows("058", {date: "2026-11-11"})];
+  const ambiguous = importSheets([["Lundi", source], ["Mardi", other]]);
+  assert.equal(ambiguous.ok, false);
+  assert.match(ambiguous.error.message, /plusieurs onglets/i);
+  const selected = importSheets([["Archive", other], ["Données", source]]);
+  assert.equal(selected.snapshot.match.date, "2026-11-10");
+  assert.equal(selected.snapshot.summary.sourceRows, source.length - 1);
+});
+
+test("un nom libre ne contourne ni la structure des colonnes ni les contrôles d’intégrité", () => {
+  for (const i of [0, 3, 5, 7]) {
+    const invalid = [...headers];
+    invalid[i] = "Autre champ";
+    const result = importSheets([["Page1", [invalid, ...pilotRows()]]]);
+    assert.equal(result.ok, false);
+    assert.match(result.error.message, /en-têtes/i);
+  }
+  const rows = pilotRows();
+  assert.match(importSheets([["Table 1", [headers, ...rows, rows[0]]]]).error.message, /doublon exact/i);
+  assert.match(importSheets([["Table 1", [headers, ...rows, ...pilotRows("058", {date:"2026-11-11"})]]]).error.message, /plusieurs services/i);
+});
 
 test("contrat V2 : A:H suffit et les feuilles/TCD auxiliaires ne pilotent aucun KPI", () => {
   const before = buildSnapshotFromWorkbook(reference, "reference.xlsx", "058");
