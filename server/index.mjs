@@ -49,6 +49,8 @@ const safetyWritesEnabled = process.env.STEF_SAFETY_WRITES_ENABLED !== "false";
 
 const app = express();
 app.disable("x-powered-by");
+// Private JSON uses explicit revisions and no-store, not conditional ETag caching.
+app.disable("etag");
 app.set("trust proxy", 1);
 const upload = multer({
   storage: multer.memoryStorage(),

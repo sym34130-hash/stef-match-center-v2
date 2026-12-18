@@ -55,3 +55,9 @@ Snapshot JSON is stored compactly, with identical parsed values; other manual
 documents retain their serialization. A missing PDF target triggers a rebuild
 only when reparsing the PDF actually recovers a numeric target. Unknown remains
 unknown; no target or KPI is invented.
+
+Worker snapshot replies use the existing JSON data contract to avoid cloning a
+large object graph across isolates. Binary PDFs retain their binary transport.
+The HTTP thread yields an I/O turn after decoding, before the next synchronous
+step. Private dynamic JSON has no ETag (its existing explicit revisions and
+no-store policy remain authoritative); static asset caching is unchanged.

@@ -16,9 +16,15 @@ function start(){
   const instance=worker;
   worker.on('message',message=>{
     if(worker!==instance||message.id!==current?.id)return;
-    const job=current;current=null;
-    if(message.error)job.reject(message.error.status ? new MatchExportError(message.error.status,message.error.message) : new Error(message.error.message));else job.resolve(message.result);
-    next();
+    const job=current;let value,failure;
+    if(message.error)failure=message.error.status ? new MatchExportError(message.error.status,message.error.message) : new Error(message.error.message);
+    else try{value=typeof message.serialized==='string'?JSON.parse(message.serialized):message.result;}catch(error){failure=error;}
+    // Give pending HTTP I/O a turn between decoding and the caller's work.
+    setImmediate(()=>{
+      if(worker!==instance||current!==job)return;
+      current=null;if(failure)job.reject(failure);else job.resolve(value);
+      next();
+    });
   });
   worker.on('error',error=>{if(worker===instance)fail(error);});
   worker.on('exit',code=>{if(worker===instance)fail(unavailable('Calcul indisponible (worker arrêté, '+code+'). Réessaie.'));});

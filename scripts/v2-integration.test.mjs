@@ -13,7 +13,7 @@ test('V2 native server: A:H import, recalculation, manual state, restart, errors
  const capture='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
  async function upload(b,name='raw.xlsx'){const form=new FormData();form.set('file',new Blob([b]),name);const r=await fetch(url+'/api/agencies/058/import',{method:'POST',headers:{'x-access-code':credential('058')},body:form});return {status:r.status,...await r.json()};}
  try{
- await start();const imported=await upload(bytes);assert.equal(imported.status,200,JSON.stringify(imported));assert.equal(imported.snapshot.operationalScore.status,'available');const date=imported.snapshot.match.date;
+ await start();const health=await fetch(url+'/api/health');assert.equal(health.status,200);assert.equal(health.headers.get('etag'),null);const imported=await upload(bytes);assert.equal(imported.status,200,JSON.stringify(imported));assert.equal(imported.snapshot.operationalScore.status,'available');const date=imported.snapshot.match.date;
  const saved=await api('/causerie',{matchDate:date,expectedRevision:null,plan:{briefLayoutVersion:2,team:'Equipe locale',attack:['SAV conservé'],midfield:['Expédition conservée'],defense:['SST conservé'],coach:{tactic:'Priorité conservée',priority:'Priorité SST conservée'},redCards:'Contrôle manuel conservé',mercato:'Profil de recette',mercatoProfiles:{'profil de recette':'female'},attachments:{attack:[capture],midfield:[capture,capture],defense:[capture]}}});assert.equal(saved.status,200,JSON.stringify(saved));
  assert.equal((await api('/causerie',{matchDate:date,expectedRevision:null,plan:{team:'stale'}})).status,409);
  const code=imported.snapshot.unloadingDuelQuality.duels[0].travelCode;
