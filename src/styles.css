@@ -22028,6 +22028,7 @@ body.match-celebration-active .main-area {
 @media (min-width: 901px) {
   .match-page.is-celebration-mode .match-slide-viewport:has(> .match-statistics-section.is-active) {
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
   .match-page.is-celebration-mode .match-statistics-section.is-active {
     height: auto;
@@ -22059,6 +22060,7 @@ body.match-celebration-active .main-area {
    chart is outside this panel and keeps its own sizing. */
 @media (min-width: 1200px) and (max-height: 960px) {
   .match-page.is-celebration-mode .operational-chart-slide > .performance-chart-panel {
+    min-height: min-content;
     grid-template-columns: minmax(17rem, 24%) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     gap: 10px 20px;

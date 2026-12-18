@@ -189,6 +189,47 @@ test("Lecture opérationnelle : les quatre cartes affichent leur contenu sans le
   }
 });
 
+test("Célébration : la barre de défilement verticale ne décale pas les graphiques", async ({ playwright, baseURL, request }) => {
+  // Headless Chromium normally hides classic scrollbars, even when a panel overflows.
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 768 }, reducedMotion: "reduce" });
+    await loginPilot(page, request, "P04");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("02 Feuille de match").click();
+    await button("Mode célébration").click();
+    await button("Aller à Statistiques du match").click();
+    await page.addStyleTag({ content: `
+      .match-page.is-celebration-mode :is(.match-slide-viewport, .operational-charts-carousel-viewport) { scrollbar-width: auto !important; }
+      .match-page.is-celebration-mode :is(.match-slide-viewport, .operational-charts-carousel-viewport)::-webkit-scrollbar { width: 11px; height: 11px; }
+    ` });
+    await page.evaluate(() => document.fonts.ready);
+    const tabs = page.locator(".operational-charts-carousel-dots [role=tab]");
+    const measurements = [];
+    for (let i = 0; i < 4; i++) {
+      await tabs.nth(i).click();
+      await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      measurements.push(await page.locator(".operational-chart-slide.is-active > :first-child").evaluate(card => {
+        const slide = card.closest(".match-slide-viewport")!;
+        const frame = card.closest(".operational-charts-carousel-viewport")!.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        return {
+          width: frame.width,
+          scrolls: slide.scrollHeight > slide.clientHeight,
+          clipped: box.left < frame.left - 1 || box.right > frame.right + 1 || card.scrollHeight > card.clientHeight + 1,
+        };
+      }));
+    }
+    expect(measurements.some(m => m.scrolls)).toBe(true);
+    expect(measurements.some(m => !m.scrolls)).toBe(true);
+    expect(new Set(measurements.map(m => m.width)).size).toBe(1);
+    expect(measurements.filter(m => m.clipped)).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Température indisponible : la mention A:G reste lisible sur les 19 résolutions", async ({ page, request }, info) => {
   test.setTimeout(180_000);
   await loginPilot(page, request, "P04", { temperature: false });
