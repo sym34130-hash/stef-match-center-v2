@@ -26,7 +26,7 @@ for(let repetition=1;repetition<=repetitions;repetition++){
     return {currentBytes:Number(sections['memory.current']?.[0]),cumulativePeakBytes:Number(sections['memory.peak']?.[0]),limitBytes:Number(sections['memory.max']?.[0]),events:pairs(sections['memory.events']),cpu:pairs(sections['cpu.stat'])};
   }
   const headers=(key=writer)=>({'x-access-code':key});
-  async function response(route,init={}){return fetch(url+route,{...init,signal:AbortSignal.timeout(240000)});}
+  async function response(route,init={}){return fetch(url+route,{...init,headers:{connection:'close',...init.headers},signal:AbortSignal.timeout(240000)});}
   async function api(route,body,{agency='058',method='POST',key=writer}={}){
     const r=await response('/api/agencies/'+agency+route,{method:body===undefined?'GET':method,headers:{...headers(key),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
     assert.equal(r.status,200,'HTTP '+r.status+' '+route);return r.json();
@@ -35,7 +35,7 @@ for(let repetition=1;repetition<=repetitions;repetition++){
     const form=new FormData();form.set('file',new Blob([bytes]),pdf?'synthetic-106J.pdf':'synthetic-AH.xlsx');
     const r=await response('/api/agencies/'+agency+'/import',{method:'POST',headers:headers(key),body:form});assert.equal(r.status,200,'Import HTTP '+r.status);return (await r.json()).snapshot;
   }
-  async function measure(name,action){const before=resources(),started=performance.now(),value=await action(),elapsedMs=Math.round(performance.now()-started);const after=resources();result.stages.push({name,elapsedMs,before,after});assert.equal(after.events.oom_kill??0,0,'OOM cgroup');return value;}
+  async function measure(name,action){result.activeStage=name;const before=resources(),started=performance.now(),value=await action(),elapsedMs=Math.round(performance.now()-started);const after=resources();result.stages.push({name,elapsedMs,before,after});assert.equal(after.events.oom_kill??0,0,'OOM cgroup');result.activeStage=null;return value;}
   async function ready(){
     const started=performance.now();
     while(performance.now()-started<180000){assert.equal(state().Running,true,'Container exited at startup');try{const r=await response('/api/health');if(r.ok){const h=await r.json();assert.equal(h.variant,'v2-pilot');return Math.round(performance.now()-started);}}catch{/* genuine cold start */}await pause(250);}
@@ -51,7 +51,7 @@ for(let repetition=1;repetition<=repetitions;repetition++){
     for(const[name,groups]of Object.entries(benchmarkSizes)){
       const bytes=benchmarkWorkbook(groups);let concurrentHealthMs;
       const snap=await measure('import-'+name,async()=>{
-        const pending=upload(bytes);await pause(100);const t=performance.now();const health=response('/api/health').then(r=>{assert.equal(r.status,200);concurrentHealthMs=Math.round(performance.now()-t);});const imported=await pending;await health;return imported;
+        const [imported]=await Promise.all([upload(bytes),(async()=>{await pause(100);const t=performance.now();const r=await response('/api/health');assert.equal(r.status,200);concurrentHealthMs=Math.round(performance.now()-t);})()]);return imported;
       });
       assert.deepEqual(snap.operationalScore.indicators,expected);assert.equal(snap.summary.operations,groups*140);assert.equal(snap.positions.length,groups*100);assert.equal(snap.yellowCards.length,groups*2);
       Object.assign(result.stages.at(-1),{rows:groups*140,xlsxBytes:bytes.length,healthDuringImportMs:concurrentHealthMs,kpiChecks:true});
@@ -85,7 +85,7 @@ for(let repetition=1;repetition<=repetitions;repetition++){
     await pause(2000);result.returnToIdle=resources();assert.equal(state().OOMKilled,false);result.restartCount=Number(docker('inspect','--format','{{.RestartCount}}',id));assert.equal(result.restartCount,0);result.functionalPass=true;
     // Recreating without a volume models accepted ephemeral loss, not Render's full sleep platform.
     docker('rm','-f',id);id=docker('run','-d','--memory',memory+'m','--memory-swap',memory+'m','--cpus',String(cpus),'--publish','127.0.0.1::4174','--env','STEF_AGENCIES_JSON='+agencies,image);url='http://'+docker('port',id,'4174/tcp').split('\n')[0];result.recreatedColdStartMs=await ready();assert.equal((await response('/api/agencies/058/snapshot',{headers:headers()})).status,404);result.acceptedEphemeralLossVerified=true;
-  }catch(error){result.functionalPass=false;result.failure=error.message;if(id)try{const s=state();result.containerState={running:s.Running,oomKilled:s.OOMKilled,exitCode:s.ExitCode,error:s.Error};}catch{/* container unavailable */}}
-  finally{if(id)docker('rm','-f',id);all.push(result);console.log('V2_BENCHMARK_RESULT '+JSON.stringify(result));}
+  }catch(error){result.functionalPass=false;result.failure=error.message;result.failureCause=error.cause?.message??null;if(id)try{const s=state();result.containerState={running:s.Running,oomKilled:s.OOMKilled,exitCode:s.ExitCode,error:s.Error};}catch{/* container unavailable */}}
+  finally{if(id)try{docker('rm','-f',id);}catch(error){result.cleanupFailure=error.message;result.functionalPass=false;}all.push(result);console.log('V2_BENCHMARK_RESULT '+JSON.stringify(result));}
 }
 if(all.some(r=>!r.functionalPass))process.exitCode=1;
