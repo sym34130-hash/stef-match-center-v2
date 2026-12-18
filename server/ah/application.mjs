@@ -43,6 +43,46 @@ function profilePeriod(profile, input = {}) {
   return normalizeTimeRange(input.start ?? profile.analysisWindow.start, input.end ?? end);
 }
 
+// Exact source identity, including Excel cell types (notably H errors vs numbers).
+// Never collapse operations by operator, position, trip or rounded minute.
+function rejectIdenticalOperations(rows, cells) {
+  const seen = new Map();
+  for (const [index, row] of rows.entries()) {
+    if (!row[2] || !Number.isFinite(row[1])) continue;
+    const identity = JSON.stringify(row.map((v, col) => {
+      const cell = cells[index + 1]?.[col];
+      return cell?.t === "e" ? ["error", cell.v] : v;
+    }));
+    const first = seen.get(identity);
+    if (first) throw new Error("Doublon exact dans Données, lignes " + first + " et " + (index + 2)
+      + ". Vérifie ces opérations dans le fichier source. Le dernier match est conservé.");
+    seen.set(identity, index + 2);
+  }
+}
+
+// Use the agency's reference shift, never a user-selected slice of the graph.
+function checkServiceDates(serials, referencePeriod, operationalDay) {
+  const days = new Map();
+  for (const serial of serials) {
+    const day = Math.floor(serial) - Number(referencePeriod.isOvernight && minute(serial) <= referencePeriod.endMinutes);
+    days.set(day, (days.get(day) ?? 0) + 1);
+  }
+  if (days.size <= 1) return;
+  if (!referencePeriod.isOvernight && serials.every(t => operationalDay(t) === operationalDay(serials[0]))) {
+    return "Les opérations traversent minuit dans une même journée opérationnelle. Vérifie la plage du service.";
+  }
+  // A full night can carry a single earlier trace on its starting calendar date.
+  // Keep the operation and flag it. Two separate service populations are rejected.
+  const [previous, current] = [...days.keys()].sort((a,b) => a-b);
+  if (referencePeriod.isOvernight && days.size === 2 && current === previous + 1 && days.get(previous) === 1
+      && serials.every(t => Math.floor(t) >= current)
+      && serials.some(t => Math.floor(t) === current && minute(t) >= referencePeriod.startMinutes)
+      && serials.some(t => Math.floor(t) === current + 1 && minute(t) <= referencePeriod.endMinutes)) {
+    return "Une opération isolée de la nuit précédente figure dans l’extraction. Elle est conservée. Vérifie sa date avant le brief.";
+  }
+  throw new Error("Plusieurs services détectés dans Données. Importe un seul service à la fois. Le dernier match est conservé.");
+}
+
 function identify(buffer, agency, periodInput) {
   const { book } = operationalWorkbook(buffer);
   const sheet = book.Sheets["Données"];
@@ -51,6 +91,7 @@ function identify(buffer, agency, periodInput) {
     header: 1, range: "A1:H" + (XLSX.utils.decode_range(sheet["!ref"] ?? "A1").e.r + 1), defval: "",
   });
   const sourceRows = values.slice(1);
+  rejectIdenticalOperations(sourceRows, sheet["!data"]);
   const serials = sourceRows.map(row => row[1]).filter(Number.isFinite);
   if (!serials.length) throw new Error("Aucune date opérationnelle exploitable.");
 
@@ -67,6 +108,7 @@ function identify(buffer, agency, periodInput) {
   if (matchingPolicies.length && referenceDays.size > 1) {
     throw new Error("Profil métier ambigu : l’extraction mélange une journée avec exclusions datées et d’autres journées. Importe chaque journée séparément.");
   }
+  const serviceWarning = checkServiceDates(serials, referencePeriod, operationalDay);
   const datedPolicy = agencyPolicies[matchingPolicies[0]];
   const profileKey = datedPolicy?.profileKey ?? baseKey;
   const profile = structuredClone(profiles[profileKey]);
@@ -91,7 +133,7 @@ function identify(buffer, agency, periodInput) {
     ? Object.fromEntries(sourceRows.map((_, i) => [i + 2, sheet["!data"]?.[i + 1]?.[7]?.t]))
     : {};
   return {
-    profile, period, temperatureCellTypes, policy: datedPolicy?.exclusions ?? {},
+    profile, period, temperatureCellTypes, serviceWarning, policy: datedPolicy?.exclusions ?? {},
     profileStatus: agencyCode === "058" || agencyCode === "01K" ? "documented" : "unverified",
   };
 }
@@ -109,7 +151,7 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
   const sourceDigest=crypto.createHash('sha256').update(buffer).digest('hex');
   const key=snapshotCacheKey(sourceDigest,sourceName,agency,params);
   if(cache.has(key)){const snapshot=structuredClone(cache.get(key));snapshot.importedAt=new Date().toISOString();return {ok:true,snapshot};}
-  const {profile,policy,period,temperatureCellTypes,profileStatus}=measurePhase('identify-profile',()=>identify(buffer,agency,params)),criteria=normalizePerformanceCriteria(params.criteria);
+  const {profile,policy,period,temperatureCellTypes,profileStatus,serviceWarning}=measurePhase('identify-profile',()=>identify(buffer,agency,params)),criteria=normalizePerformanceCriteria(params.criteria);
   const contract={version:1,revision:1,actor:'local-continuity-policy-v1',evidence:'Existing Excel qualification profiles; local comparison, no daily user approval',effectiveFrom:'2000-01-01',effectiveTo:'2099-12-31',config:profile,
    targets:{zonageMinutes:criteria.zonageMinutes,loadingTargetSeconds:criteria.loadingSeconds,unloadingTargetSeconds:criteria.unloadingSeconds},dzValidation:{status:'unknown'},clientExclusions:{state:'unknown'},recommendations:{passes:'seconds-inclusive-minute',possession:'historical-statistic'}};
   const refs={version:1,revision:1,agencyCode:agency,actor:'local-source',evidence:'A:H: no mandatory supplemental facts',assignments:[],destinations:[],attributedCards:[]};
@@ -119,6 +161,7 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
   s.hourlyPerformance=historicalArrivalAnnotations(s.hourlyPerformance,result.engine.raw.base.qualified,period);
   s.kpiDictionaryVersion=KPI_DICTIONARY_VERSION;
   s.validation.operationalProfile = { id: profile.configurationId, status: profileStatus };
+  if (serviceWarning) s.validation.warnings.push(serviceWarning);
   if (profileStatus === "unverified") {
     s.validation.warnings.push("Profil métier non documenté pour cette agence : les résultats sont provisoires et leur qualification doit être validée.");
   }

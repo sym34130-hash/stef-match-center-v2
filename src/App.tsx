@@ -2386,6 +2386,7 @@ function MatchSheet({ snapshot, session, causerieRevision, activeLeague, liveSco
       </section>
       <section className={`match-brief-slide ${slideClass(3)}`} aria-hidden={activeSlide !== 3} inert={activeSlide !== 3} aria-roledescription="diapositive" aria-label="4 sur 4 : Brief équipe">
         <BriefTeamPlan
+          key={causerieStorageKey(snapshot)}
           snapshot={snapshot}
           session={session}
           sharedPlan={{ ready: mercatoPlan?.key === mercatoPlanKey, plan: mercatoPlan?.key === mercatoPlanKey ? mercatoPlan.plan : null }}
@@ -2830,14 +2831,12 @@ function PerformanceChart({ snapshot }: { snapshot: Snapshot }) {
   // Use elapsed CLOCK HOURS, never equally-spaced array indices: missing hours
   // must have a real gap instead of making 13h, 19h and 22h look consecutive.
   // The 13:00–22:30 window keeps the last half-hour at the right edge.
-  const width = 1440;
   const height = 600;
-  const left = 92;
-  const right = data.some(item => item.arrivingTravels != null) ? 92 : 42;
+  const left = 124;
+  const right = 110;
   // Reserve label room above points at 100%.
   const top = 52;
-  const bottom = data.some(item => item.arrivingTravels != null) ? 100 : 76;
-  const chartWidth = width - left - right;
+  const bottom = data.some(item => item.arrivingTravels != null) ? 126 : 76;
   const chartHeight = height - top - bottom;
   const parseTimeMinutes = (value?: string) => {
     const m = /^(\d{1,2}):(\d{2})$/.exec(value ?? "");
@@ -2861,21 +2860,17 @@ function PerformanceChart({ snapshot }: { snapshot: Snapshot }) {
     ? (periodStart! % 60 + selectedMinutes) / 60
     : Math.max(1, ...offsets);
   const spanHours = Math.max(1, displayedSpan, ...offsets);
+  // Reserve a readable column for each hour, including gaps. Only the plot
+  // scrolls when a long period needs more space than the original viewBox.
+  const columnWidth = data.some(item => (item.arrivingTravels ?? 0) >= 100 || (item.total ?? 0) >= 1000) ? 156 : 126;
+  const chartWidth = Math.max(1440 - left - right, spanHours * columnWidth);
+  const width = left + chartWidth + right;
   const points = data.map((item, index) => ({
     ...item,
     hourOffset: offsets[index],
     x: left + (offsets[index] / spanHours) * chartWidth,
     y: top + ((100 - item.rate) / 100) * chartHeight,
   }));
-  // Keep the detail lines below neighboring curve segments, especially at peaks.
-  const detailBases = points.map((point, index) => {
-    if (point.arrivingTravels == null) return point.y;
-    const radius = 90;
-    const neighbors = [points[index - 1], points[index + 1]].filter(Boolean);
-    return Math.max(point.y, ...neighbors.map(neighbor => (
-      point.y + (neighbor.y - point.y) * Math.min(radius / Math.abs(neighbor.x - point.x || 1), 1)
-    )));
-  });
   // A solid trace covers observed consecutive hours. Dashed connectors
   // preserve the graph's shape across gaps without inventing observations.
   const hasHourlyGap = points.some((point, index) =>
@@ -2983,8 +2978,8 @@ function PerformanceChart({ snapshot }: { snapshot: Snapshot }) {
         </div>
       </div>
   );
-  const chart = (large = false) => (data.length > 0 || selectedMinutes !== null) ? (
-        <svg className="performance-chart" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Évolution horaire du pourcentage de déchargements dans le délai">
+  const chart = () => (data.length > 0 || selectedMinutes !== null) ? (
+        <svg className="performance-chart" style={width > 1440 ? { minWidth: width * 1120 / 1440 } : undefined} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Évolution horaire du pourcentage de déchargements dans le délai">
           <rect className="performance-chart-plot" x={left} y={top} width={chartWidth} height={chartHeight} rx="10" />
           {/* Neutral full-height bands explicitly mark hours WITHOUT readings,
               including internal gaps and the time after the final sample. */}
@@ -2994,17 +2989,17 @@ function PerformanceChart({ snapshot }: { snapshot: Snapshot }) {
           ))}
           {[0, 20, 40, 60, 80, 100].map((value) => {
             const y = top + ((100 - value) / 100) * chartHeight;
-            return <g key={value}><line x1={left} x2={width - right} y1={y} y2={y} /><text x={left - 12} y={y + 4}>{value}%</text></g>;
+            return <g key={value}><line x1={left} x2={width - right} y1={y} y2={y} /><text x={left - 62} y={y + 4}>{value}%</text></g>;
           })}
           {data.length > 0 && noDataTail && noDataTail.width > 0 && (
             <g className="performance-chart-no-data-tail"
               aria-label={`Pas de nouveau point après ${noDataTail.lastPoint} ; aucun créneau éligible à partir de ${noDataTail.from}`}>
               <rect x={noDataTail.x} y={top} width={noDataTail.width} height={chartHeight} />
               <title>{`Aucune donnée horaire supplémentaire après le point ${noDataTail.lastPoint}, qui représente son créneau horaire. Les créneaux entièrement sans opération éligible commencent à ${noDataTail.from}.`}</title>
-              {noDataTail.width >= 130 ? (
-                <text x={noDataTail.x + noDataTail.width / 2} y={top + chartHeight / 2}>Sans données</text>
+              {noDataTail.width >= 214 ? (
+                <text x={noDataTail.x + (noDataTail.width + 48) / 2} y={top + chartHeight / 2}>Sans données</text>
               ) : (
-                <text transform={`translate(${noDataTail.x + noDataTail.width / 2} ${top + chartHeight / 2}) rotate(-90)`}
+                <text transform={`translate(${noDataTail.x + (noDataTail.width + 48) / 2} ${top + chartHeight / 2}) rotate(-90)`}
                   x={0} y={0}>Sans données</text>
               )}
             </g>
@@ -3019,7 +3014,7 @@ function PerformanceChart({ snapshot }: { snapshot: Snapshot }) {
           {endBoundaryLabel && (
             <g className="performance-chart-end-boundary" aria-label={`Fin de la plage : ${endBoundaryLabel}`}>
               <line x1={left + chartWidth} x2={left + chartWidth} y1={top} y2={baseY} />
-              <text x={left + chartWidth + 8} y={height - 20}>{endBoundaryLabel}</text>
+              <text x={left + chartWidth + 30} y={height - 20}>{endBoundaryLabel}</text>
             </g>
           )}
           {gapConnectors.map((gap, index) => <path className="performance-chart-gap" key={index} d={gap} />)}
@@ -3029,18 +3024,19 @@ function PerformanceChart({ snapshot }: { snapshot: Snapshot }) {
               <text x={left + chartWidth / 2} y={top + chartHeight / 2 + 32}>Aucune opération éligible sur cette plage</text>
             </g>
           )}
-          {points.map((point, index) => (
+          {points.map((point) => (
             <g className={`performance-chart-point${arrivalDetail?.hour === point.label ? " is-selected" : ""}`} key={point.label}>
               <circle cx={point.x} cy={point.y} r="6" />
-              <text x={point.x + (large && index === 0 ? 38 : 0)} y={point.y - (large ? 24 : 14)}>{point.rate}%</text>
-              <text className="performance-chart-volume" x={point.x} y={detailBases[index] + 25}>{point.won !== null && point.total !== null ? `${point.won}/${point.total}` : "Excel"}</text>
+              <text x={point.x} y={point.y - 17}>{point.rate}%</text>
+              <text className="performance-chart-volume" x={point.x} y={baseY + 24}>{point.won !== null && point.total !== null ? `${point.won}/${point.total}` : "Excel"}</text>
               {point.arrivingTravels != null && point.arrivingTravelCodes?.length === point.arrivingTravels && (
-                <text className="performance-chart-travels" x={point.x} y={detailBases[index] + (large ? (index === 0 ? 103 : 68) : 46)}
+                <text className="performance-chart-travels" x={point.x} y={baseY + 50}
                   role="button" tabIndex={0} aria-pressed={arrivalDetail?.hour === point.label} aria-expanded={arrivalDetail?.hour === point.label} aria-controls="hourly-arrivals-detail"
                   aria-label={`${point.arrivingTravels} ${point.arrivingTravels === 1 ? "voyage arrivé" : "voyages arrivés"} à ${point.label}`}
                   onClick={(event) => openArrivals(event.currentTarget, point.label, point.arrivingTravelCodes!)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openArrivals(event.currentTarget, point.label, point.arrivingTravelCodes!); } }}>
-                  {point.arrivingTravels} {point.arrivingTravels === 1 ? "voyage arrivé" : "voyages arrivés"}
+                  <tspan x={point.x}>{point.arrivingTravels} {point.arrivingTravels === 1 ? "voyage " : "voyages "}</tspan>
+                  <tspan x={point.x} dy="1.2em">{point.arrivingTravels === 1 ? "arrivé" : "arrivés"}</tspan>
                 </text>
               )}
               <text className="performance-chart-hour" x={point.x} y={height - 20}>{point.label}</text>
@@ -3093,7 +3089,7 @@ function PerformanceChart({ snapshot }: { snapshot: Snapshot }) {
           }}
           onCancel={(event) => { event.preventDefault(); closeExpanded(); }}>
           {heading(true)}
-          <div className="performance-chart-expanded-scroll">{chart(true)}</div>
+          <div className="performance-chart-expanded-scroll">{chart()}</div>
         </dialog>, document.body,
       )}
       {arrivalDetail && createPortal(
@@ -4111,7 +4107,7 @@ function TvMode({ snapshot, session, liveScore, causerieRevision, onExit }: { sn
           </button>
         </div>
       </div>
-      <BriefTeamPlan snapshot={snapshot} session={session} causerieRevision={causerieRevision} />
+      <BriefTeamPlan key={causerieStorageKey(snapshot)} snapshot={snapshot} session={session} causerieRevision={causerieRevision} />
     </section>
   );
 }
@@ -4152,7 +4148,28 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
   const lightboxRef = useRef<HTMLDivElement>(null);
   const planModeRef = useRef(planMode);
   planModeRef.current = planMode;
-  const localDraftBackup = useRef<{ key: string; value: string | null } | null>(null);
+  // An unconfirmed draft must never be treated as the server plan by Coach,
+  // the PDF, another agency, or a read-only session.
+  const draftKey = session.agency.canImport ? `stef-brief-draft:${session.agency.code}:${snapshot.match.date}` : null;
+  const editing = useRef<{ key: string; stored: string | null; last: CauseriePlan } | null>(null);
+  const [backupWarning, setBackupWarning] = useState(false);
+
+  useLayoutEffect(() => {
+    const current = editing.current;
+    if (planMode !== "edit" || !draftKey || current?.key !== draftKey || planDraft === current.last) return;
+    current.last = planDraft;
+    const value = JSON.stringify(planDraft);
+    // Do not silently overwrite a different tab's more recent local backup.
+    if (readStorageValue("local", draftKey) === current.stored) {
+      writeStorageValue("local", draftKey, value);
+      if (readStorageValue("local", draftKey) === value) {
+        current.stored = value;
+        setBackupWarning(false);
+        return;
+      }
+    }
+    setBackupWarning(true);
+  }, [planMode, draftKey, planDraft]);
   const sharedPlanReady = sharedPlan?.ready;
   const sharedPlanValue = sharedPlan?.plan;
 
@@ -4213,20 +4230,44 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
   }, [session, snapshot, sharedPlanReady, sharedPlanValue, causerieRevision, planMode]);
 
   function startPlanEdit() {
-    setPlanDraft(plan);
+    if (!draftKey) return;
+    const stored = readStorageValue("local", draftKey);
+    let restored: CauseriePlan | null = null;
+    if (stored) {
+      try {
+        const raw = JSON.parse(stored);
+        if (raw && Array.isArray(raw.attack) && Array.isArray(raw.midfield) && Array.isArray(raw.defense)) {
+          restored = normalizeCauseriePlan(raw);
+        }
+      } catch {
+        // An unreadable local copy cannot replace the shared plan.
+      }
+    }
+    const draft = restored ?? plan;
+    editing.current = { key: draftKey, stored, last: draft };
+    setBackupWarning(false);
+    setPlanDraft(draft);
     setPlanMode("edit");
-    setFeedback(null);
+    setFeedback(restored ? {
+      title: "Brouillon récupéré",
+      detail: restored.revision !== plan.revision
+        ? "La version serveur a changé. Vérifie tes consignes avant d’enregistrer."
+        : "Vérifie les consignes avant de les enregistrer. Annuler supprime cette copie locale.",
+      tone: "warning",
+    } : null);
   }
 
   function abandonLocalDraft() {
-    const backup = localDraftBackup.current;
-    if (!backup) return;
-    if (backup.value === null) removeStorageValue("local", backup.key);
-    else writeStorageValue("local", backup.key, backup.value);
-    localDraftBackup.current = null;
+    const current = editing.current;
+    if (current && readStorageValue("local", current.key) === current.stored) {
+      removeStorageValue("local", current.key);
+    }
+    editing.current = null;
+    setBackupWarning(false);
   }
 
   async function saveTvPlan() {
+    if (!draftKey || editing.current?.key !== draftKey || savingPlan) return;
     let completionFeedback: CauserieToast = null;
     const nextPlan = {
       ...planDraft,
@@ -4240,10 +4281,15 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
       const savedPlan = await saveCauseriePlan(session, snapshot, nextPlan);
       const normalizedPlan = normalizeCauseriePlan(savedPlan);
       setPlan(normalizedPlan);
+      onPlanSaved?.(normalizedPlan);
+      if (editing.current?.last !== planDraft) {
+        setPlanDraft(current => ({ ...current, revision: normalizedPlan.revision }));
+        setFeedback({ title: "Saisie en cours", detail: "Enregistre aussi tes dernières modifications.", tone: "warning" });
+        return;
+      }
+      abandonLocalDraft();
       setPlanDraft(normalizedPlan);
       setPlanMode("view");
-      localDraftBackup.current = null;
-      onPlanSaved?.(normalizedPlan);
       completionFeedback = { title: "Brief enregistré", detail: "Les consignes du brief équipe sont à jour.", tone: "success" };
       setFeedback(completionFeedback);
     } catch (error) {
@@ -4256,10 +4302,9 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
         setFeedback({ title: "Brief non enregistré", detail: error.message, tone: "error" });
         return;
       }
-      const key = causerieStorageKey(snapshot);
-      localDraftBackup.current ??= { key, value: readStorageValue("local", key) };
-      writeLocalCauseriePlan(snapshot, nextPlan);
-      completionFeedback = { title: "Sauvegarde locale uniquement", detail: "Le brouillon reste ouvert. Réessaie d’enregistrer quand la connexion revient.", tone: "warning" };
+      completionFeedback = backupWarning
+        ? { title: "Brief non enregistré", detail: "Garde cet onglet ouvert et réessaie.", tone: "error" }
+        : { title: "Sauvegarde locale uniquement", detail: "Rouvre Écrire sur ce navigateur ou réessaie dès que la connexion revient.", tone: "warning" };
       setFeedback(completionFeedback);
     } finally {
       setSavingPlan(false);
@@ -4280,7 +4325,7 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
             <strong>Consignes à transmettre</strong>
           </div>
           {planMode === "view" ? (
-            <button className="tv-edit-button" type="button" onClick={startPlanEdit}>
+            <button className="tv-edit-button" type="button" onClick={startPlanEdit} disabled={!draftKey}>
               <Edit3 size={16} /> Écrire
             </button>
           ) : (
@@ -4435,6 +4480,7 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
             </div>
           ))}
         </div>
+        {backupWarning && <p className="tv-plan-feedback warning" role="alert">Copie locale indisponible ou modifiée ailleurs. Garde cet onglet ouvert et enregistre tes consignes sur le serveur.</p>}
         {feedback && <p className={`tv-plan-feedback ${feedback.tone}`} role={feedback.tone === "error" && !conflictingPlan ? "alert" : "status"}>{feedback.title} · {feedback.detail}</p>}
         {conflictingPlan && <div role="alert"><p>Ta saisie locale est conservée. La version serveur contient une autre modification.</p><button className="secondary-button" type="button" onClick={() => {
           abandonLocalDraft();
@@ -5124,6 +5170,7 @@ function GuideTrouble({ title, detail }: { title: string; detail: string }) {
 }
 
 function ImportView({ session, onImported, onOpenMatch }: { session: Session; onImported: (snapshot: Snapshot) => void; onOpenMatch: () => void }) {
+  const pendingImports = useRef(new WeakMap<File, string>());
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const [excelFile, setExcelFile] = useState<File | null>(null);
@@ -5142,6 +5189,7 @@ function ImportView({ session, onImported, onOpenMatch }: { session: Session; on
       setDetails([kind === "excel" ? "Fichier attendu : classeur Excel avec l'onglet Données." : "Le PDF doit contenir les indicateurs journaliers SIE.106J."]);
       return;
     }
+    if (state === "uploading") return;
     const formData = new FormData();
     formData.append("file", file);
     if (confirmationToken && kind === "excel") formData.append("agencyConfirmation", confirmationToken);
@@ -5151,16 +5199,19 @@ function ImportView({ session, onImported, onOpenMatch }: { session: Session; on
     setDetails([]);
     setImportedSnapshot(null);
     try {
+      const expected = pendingImports.current.get(file)
+        ?? (await fetchAgencySyncState(session)).snapshotRevision ?? "empty";
+      pendingImports.current.set(file, expected);
       const response = await fetch(`/api/agencies/${encodeURIComponent(session.agency.code)}/import`, {
         method: "POST",
-        headers: { "x-access-code": session.accessCode },
+        headers: { "x-access-code": session.accessCode, "x-expected-snapshot-revision": expected },
         body: formData,
       });
       let payload: { message?: string; action?: string; snapshot?: Snapshot; agencyConfirmation?: string; detectedAgency?: string; pdfAssociation?: { status: string; message: string } };
       try {
         payload = await response.json();
       } catch {
-        payload = {};
+        throw new Error("Confirmation illisible");
       }
       if (response.status === 409 && payload.agencyConfirmation && kind === "excel") {
         setAgencyConfirmation({ file, token: payload.agencyConfirmation, detected: payload.detectedAgency ?? "non identifiée" });
@@ -5175,6 +5226,7 @@ function ImportView({ session, onImported, onOpenMatch }: { session: Session; on
         setDetails([payload.action].filter((detail): detail is string => Boolean(detail)));
         return;
       }
+      pendingImports.current.delete(file);
       setAgencyConfirmation(null);
       setState("success");
       setLastImportKind(kind);
@@ -5182,10 +5234,10 @@ function ImportView({ session, onImported, onOpenMatch }: { session: Session; on
       setDetails([...(payload.snapshot.validation.warnings ?? []), ...(payload.pdfAssociation?.status && payload.pdfAssociation.status !== "matched" ? [payload.pdfAssociation.message] : [])]);
       setImportedSnapshot(payload.snapshot);
       onImported(payload.snapshot);
-    } catch (error) {
+    } catch {
       setState("error");
-      setMessage(error instanceof Error ? error.message : "Le fichier n'a pas pu être importé.");
-      setDetails(["Vérifie la connexion au serveur puis réessaie."]);
+      setMessage("Confirmation de l’import indisponible. Aucun réessai automatique.");
+      setDetails(["Vérifie la connexion et le match actuel, puis réessaie avec le même fichier si nécessaire."]);
     }
   }
 
@@ -5210,7 +5262,7 @@ function ImportView({ session, onImported, onOpenMatch }: { session: Session; on
         <div className={`import-result ${state}`}>
           {state === "error" ? <XCircle size={24} /> : state === "success" ? <CheckCircle2 size={24} /> : <RefreshCw size={24} />}
           <div>
-            <strong>{state === "error" ? "FICHIER NON IMPORTÉ" : state === "success" ? (lastImportKind === "pdf" ? "PDF 106J ACTUALISÉ" : importedSnapshot?.validation.importReadiness?.status === "partial" ? "IMPORT PARTIEL" : "MATCH ACTUALISÉ") : "CONTRÔLE EN COURS"}</strong>
+            <strong>{state === "error" ? "IMPORT À VÉRIFIER" : state === "success" ? (lastImportKind === "pdf" ? "PDF 106J ACTUALISÉ" : importedSnapshot?.validation.importReadiness?.status === "partial" ? "IMPORT PARTIEL" : "MATCH ACTUALISÉ") : "CONTRÔLE EN COURS"}</strong>
             <p>{message}</p>
             {details.map((detail) => <span key={detail}>{detail}</span>)}
           </div>

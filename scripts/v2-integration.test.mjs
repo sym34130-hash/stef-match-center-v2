@@ -17,6 +17,24 @@ test('V2 native server: A:H import, recalculation, manual state, restart, errors
  async function upload(b,name='raw.xlsx'){const form=new FormData();form.set('file',new Blob([b]),name);const r=await fetch(url+'/api/agencies/058/import',{method:'POST',headers:{'x-access-code':credential('058')},body:form});return {status:r.status,...await r.json()};}
  try{
  await start();const health=await fetch(url+'/api/health');assert.equal(health.status,200);assert.equal(health.headers.get('etag'),null);const imported=await upload(bytes);assert.equal(imported.status,200,JSON.stringify(imported));assert.equal(imported.snapshot.operationalScore.status,'available');const date=imported.snapshot.match.date;
+ const referenceFiles = await Promise.all(['latest.xlsx','latest.json'].map(f=>fs.readFile(path.join(data,'058',f))));
+ for (const invalid of [[...rows, [...rows[0]]], [...rows, ...pilotRows('058',{date:'2026-11-11'})]]) {
+   const rejected = await upload(rawWorkbook(invalid));
+   assert.equal(rejected.status,400);
+   assert.match(rejected.message,/doublon exact|plusieurs services/i);
+   assert.deepEqual(await Promise.all(['latest.xlsx','latest.json'].map(f=>fs.readFile(path.join(data,'058',f)))),referenceFiles);
+   const reloaded = (await api('/snapshot')).snapshot;
+   for (const field of ['summary','operationalScore','hourlyPerformance','overallHourlyPerformance',
+     'players','compositionPeriods','yellowCards','yellowCardAudit','positions','candidate','zonageDiagnostic'])
+     assert.deepEqual(reloaded[field],imported.snapshot[field],field);
+ }
+ const firstRevision=(await api('/sync-state')).snapshotRevision;
+ const uncertain = new FormData();
+ uncertain.append('file', new Blob([bytes]), 'retry.xlsx');
+ const retry=await fetch(url+'/api/agencies/058/import',{method:'POST',
+    headers:{'x-access-code':credential('058'),'x-expected-snapshot-revision':'empty'},body:uncertain});
+ assert.equal(retry.status,409);
+ assert.equal((await api('/sync-state')).snapshotRevision,firstRevision);
  const readerHeaders={'x-access-code':credential('reader')};
  assert.equal((await fetch(url+'/api/agencies/058/snapshot',{headers:readerHeaders})).status,200);
  assert.equal((await fetch(url+'/api/agencies/01K/snapshot',{headers:readerHeaders})).status,401);

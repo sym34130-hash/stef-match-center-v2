@@ -1064,7 +1064,7 @@ app.post("/api/agencies/:agencyCode/causerie", requireAgency, async (req, res) =
   });
 });
 
-app.post("/api/agencies/:agencyCode/import", requireAgency, importAdmission(upload.single("file")), async (req, res) => {
+app.post("/api/agencies/:agencyCode/import", requireAgency, importAdmission(upload.single("file"), 3, (uploadLimitMb + 1) * 1024 * 1024), async (req, res) => {
   try {
   if (!req.agency.canImport) {
     res.status(403).json({
@@ -1096,6 +1096,17 @@ app.post("/api/agencies/:agencyCode/import", requireAgency, importAdmission(uplo
   try {
     await withAgencyLock(req.agency.code, async () => {
       const agencyDir = path.join(dataDir, sanitizeSegment(req.agency.code));
+      // Compare under the same agency lock as the write, including a retry
+      // whose preceding upload may have committed after the connection broke.
+      const expected = req.get("x-expected-snapshot-revision");
+      if (expected !== undefined && expected !== (await readFileRevision(path.join(agencyDir, "latest.json")) ?? "empty")) {
+        res.status(409).json({
+          title: "MATCH DÉJÀ ACTUALISÉ",
+          message: "Le match a changé depuis le premier envoi. Aucun nouvel import effectué.",
+          action: "Vérifie le match actuel. Sélectionne à nouveau le fichier uniquement si tu souhaites le remplacer.",
+        });
+        return;
+      }
       if (extension === ".pdf") {
         const currentSnapshot = await readLatestSnapshot(req.agency.code);
         if (!currentSnapshot) {

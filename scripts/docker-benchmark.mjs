@@ -17,7 +17,10 @@ const expected={passRate:50,loadingPercent:100,unloadingPercent:66.7,possessionP
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 for(let repetition=1;repetition<=repetitions;repetition++){
   const writer=randomBytes(24).toString('hex'),reader=randomBytes(24).toString('hex'),other=randomBytes(24).toString('hex');
-  const agencies=JSON.stringify([{code:'058',name:'Agence fictive A',accessCode:writer,canImport:true},{code:'058',name:'Agence fictive A',accessCode:reader,canImport:false},{code:'059',name:'Agence fictive B',accessCode:other,canImport:true}]);
+  const clients = Array.from({length:6}, (_, i) => ({
+    code: String(60+i).padStart(3, '0'), name: 'Agence fictive '+i, accessCode: randomBytes(24).toString('hex'), canImport: true,
+  }));
+  const agencies=JSON.stringify([...clients,{code:'058',name:'Agence fictive A',accessCode:writer,canImport:true},{code:'058',name:'Agence fictive A',accessCode:reader,canImport:false},{code:'059',name:'Agence fictive B',accessCode:other,canImport:true}]);
   const result={memoryMiB:memory,cpus,repetition:Number(process.env.V2_BENCHMARK_CAMPAIGN??repetition),imageId,commit:process.env.GITHUB_SHA??null,stages:[],ephemeralStorage:true};let id,url;
   const state=()=>JSON.parse(docker('inspect','--format','{{json .State}}',id));
   function resources(){
@@ -101,6 +104,49 @@ for(let repetition=1;repetition<=repetitions;repetition++){
       const r=await response('/api/agencies/058/export/match.pdf?'+q,{headers:headers()});assert.equal(r.status,200);assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0,4).toString(),'%PDF');
     });
     for(let n=0;n<6;n++)await measure('alternating-read-'+n,()=>api('/snapshot'));
+    if (memory === 512) {
+      // Separate agencies are necessary to exercise admission before the per-site lock.
+      const attempts = clients.map(({code,accessCode}) => {
+        const bytes = operationBenchmarkWorkbook(3000,code);
+        const scope = '/api/agencies/'+code;
+        const send = async () => {
+          const body = new FormData();
+          body.set('file', new Blob([bytes]), 'synthetic.xlsx');
+          const r = await response(scope+'/import', {method:'POST',body,
+            headers:{...headers(accessCode),'x-expected-snapshot-revision':'empty'}});
+          const data = await r.json();
+          if (r.status===503) {
+            assert.equal(r.headers.get('retry-after'),'5');
+            assert.ok(data.message && data.action);
+          } else {
+            assert.equal(r.status,200);
+            assert.equal(data.snapshot.agency.code,code);
+            assert.equal(data.snapshot.summary.sourceRows,3000);
+          }
+          return r.status;
+        };
+        return {send, read:()=>response(scope+'/snapshot',{headers:headers(accessCode)})};
+      });
+      const statuses = await measure('six-imports',()=>Promise.all(attempts.map(t=>t.send())));
+      assert.equal(statuses.filter(s=>s===503).length,3);
+      result.saturation = {statuses,retried:0,verified:0};
+      await measure('controlled-retries',async()=>{
+        for (const [i,t] of attempts.entries()) {
+          if (statuses[i]===503) {
+            const absent=await t.read();
+            assert.equal(absent.status,404);
+            await absent.arrayBuffer();
+            assert.equal(await t.send(),200);
+            result.saturation.retried++;
+          }
+          const snapshot=(await (await t.read()).json()).snapshot;
+          assert.equal(snapshot.agency.code,clients[i].code);
+          assert.equal(snapshot.summary.sourceRows,3000);
+          result.saturation.verified++;
+        }
+        assert.equal((await api('/snapshot')).snapshot.agency.code,'058');
+      });
+    }
     await pause(2000);const collectedLogs=docker('logs',id);result.eventLoopProfiles=collectedLogs.split('\n').filter(line=>line.startsWith('V2_EVENT_LOOP_PROFILE ')).map(line=>JSON.parse(line.slice('V2_EVENT_LOOP_PROFILE '.length)));result.storageProfiles=collectedLogs.split('\n').filter(line=>line.startsWith('V2_STORAGE_PROFILE ')).map(line=>JSON.parse(line.slice('V2_STORAGE_PROFILE '.length)));result.calculationProfiles=collectedLogs.split('\n').filter(line=>line.startsWith('V2_CALCULATION_PROFILE ')).map(line=>JSON.parse(line.slice('V2_CALCULATION_PROFILE '.length)));result.returnToIdle=resources();assert.equal(state().OOMKilled,false);result.restartCount=Number(docker('inspect','--format','{{.RestartCount}}',id));assert.equal(result.restartCount,0);result.performanceTargets={import5600Under10s:result.stages.find(s=>s.name==='import-daily').elapsedMs<10000,healthDuringImportsUnder1s:result.stages.filter(s=>s.healthDuringImportMs!==undefined).every(s=>s.healthDuringImportMs<1000)};result.functionalPass=true;
     // Recreating without a volume models accepted ephemeral loss, not Render's full sleep platform.
     docker('rm','-f',id);id=docker('run','-d','--memory',memory+'m','--memory-swap',memory+'m','--cpus',String(cpus),'--publish','127.0.0.1::4174','--env','STEF_PERFORMANCE_PROFILE=1','--env','STEF_AGENCIES_JSON='+agencies,image);url='http://'+docker('port',id,'4174/tcp').split('\n')[0];result.recreatedColdStartMs=await ready();assert.equal((await response('/api/agencies/058/snapshot',{headers:headers()})).status,404);result.acceptedEphemeralLossVerified=true;

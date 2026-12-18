@@ -3057,6 +3057,7 @@ body.match-celebration-active .main-area {
 }
 
 .performance-chart-viewport {
+  overflow: auto;
   min-width: 0;
   min-height: 0;
 }
@@ -3110,6 +3111,14 @@ body.match-celebration-active .main-area {
   .performance-chart-expanded .performance-chart {
     min-width: 1120px;
     min-height: 480px;
+  }
+}
+
+/* Allow the plot to scroll before small SVG type starts colliding with
+   axis ticks in a narrow desktop column. Keep actions outside the scroller. */
+@container hourly-performance (max-width: 46rem) {
+  .performance-chart-viewport .performance-chart {
+    min-width: 900px;
   }
 }
 
@@ -3357,6 +3366,9 @@ body.match-celebration-active .main-area {
 }
 
 .performance-chart-point > text:first-of-type {
+  paint-order: stroke;
+  stroke: var(--white, #fff);
+  stroke-width: 4px;
   fill: var(--navy-900);
   font-size: 13px;
   font-weight: 900;

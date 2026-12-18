@@ -1,5 +1,6 @@
 import {loginPilot} from "./pilot-helpers";
 import { expect, test } from "@playwright/test";
+import { rawWorkbook, serial } from "./fixtures/pilot-workbook.mjs";
 
 test.use({ reducedMotion: "reduce" });
 
@@ -153,6 +154,81 @@ test("Température indisponible : la mention A:G reste lisible sur les 19 résol
       if ([1366, 1440, 390, 320].includes(width) && height !== 650)
         await panel.screenshot({ path: info.outputPath(`${width}x${height}-${mode}-temperature.png`) });
       if (mode === "celebration") await page.getByRole("button", { name: "Sortir du mode Célébration", exact: true }).click();
+    }
+  }
+});
+
+test("Créneaux denses, voyages au clavier et commandes PDF sur les 19 résolutions", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const rows = [];
+  for (let hour = 13; hour <= 22; hour++) {
+    for (let j = 0; j < 12; j++) {
+      const code = "TEST-" + hour + "-" + j;
+      const start = serial("2026-11-10", hour * 3600 + 60 + j * 10);
+      for (const [type, time] of [["DECHG", start], ["ZONAGE", start + (hour % 2 ? 10 : 41) / 1440]]) {
+        rows.push(["OPERATEUR FICTIF", time, type, "P-" + code, code, "P04", "EX", 0]);
+      }
+    }
+  }
+  const posted = await request.post("http://127.0.0.1:4388/api/agencies/P04/import", {
+    headers: { "x-access-code": "CI-ONLY-P04" },
+    multipart: { file: { name: "dense.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: rawWorkbook(rows) } },
+  });
+  expect(posted.status()).toBe(200);
+  const series = (await posted.json()).snapshot.hourlyPerformance;
+  expect(series).toHaveLength(10);
+  expect(series.flatMap((h: { arrivingTravelCodes: string[] }) => h.arrivingTravelCodes)).toHaveLength(120);
+  await page.goto("/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByLabel("Code agence").selectOption("P04");
+  await page.getByLabel("Code d'accès").fill("CI-ONLY-P04");
+  await button("Accéder au match").click();
+  await button("02 Feuille de match").click();
+  await page.evaluate(() => document.fonts.ready);
+  for (const mode of ["normal", "celebration"]) {
+    if (mode === "celebration") {
+      await button("Aller à Coup de sifflet final").click();
+      await button("Mode célébration").click();
+    }
+    await button("Aller à Statistiques du match").click();
+    for (const expanded of [false, true]) {
+      if (expanded) await button("Agrandir le graphique").click();
+      const svg = page.locator((expanded ? "dialog[open]" : ".performance-chart-panel") + " svg.performance-chart");
+      await expect(svg.locator(".performance-chart-travels")).toHaveCount(series.length);
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        const conflicts = await svg.evaluate(root => {
+          const labels = [...root.querySelectorAll("text")].map(el => el.getBoundingClientRect());
+          return labels.some((a,i) => labels.slice(i+1).some(b =>
+            Math.min(a.right,b.right) - Math.max(a.left,b.left) > 1 && Math.min(a.bottom,b.bottom) - Math.max(a.top,b.top) > 1));
+        });
+        expect.soft(conflicts, width + "x" + height + " " + mode + " expanded=" + expanded).toBe(false);
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+        if (!expanded) {
+          const pdf = page.locator(".match-pdf-actions button");
+          await expect(pdf).toHaveCount(2);
+          expect.soft(await pdf.evaluateAll(actions => actions.every(el => {
+            const rect = el.getBoundingClientRect(), range = document.createRange();
+            range.selectNodeContents(el);
+            const controls = document.querySelector(".match-carousel-controls")!.getBoundingClientRect();
+            return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth + 1
+              && (rect.right <= controls.left || rect.bottom <= controls.top)
+              && [...range.getClientRects()].every(r => r.left >= rect.left-1 && r.right <= rect.right+1);
+          })), "PDF " + width + "x" + height + " " + mode).toBe(true);
+        }
+      }
+      const trigger = svg.locator(".performance-chart-travels").nth(4);
+      await trigger.scrollIntoViewIfNeeded();
+      await trigger.focus();
+      const before = await svg.boundingBox();
+      await trigger.press("Enter");
+      const list = page.getByRole("dialog", { name: "Voyages arrivés à 17h" });
+      await expect(list.locator("li")).toHaveText(series[4].arrivingTravelCodes);
+      expect(await svg.boundingBox()).toEqual(before);
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      if (expanded) await page.keyboard.press("Escape");
     }
   }
 });
