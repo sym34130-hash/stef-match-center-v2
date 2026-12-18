@@ -122,3 +122,37 @@ test("Lot 2 : camemberts lisibles, notamment 1180x640, sans élargir la toléran
   }
   await info.attach("mesures-camemberts.json", { body: JSON.stringify(measurements, null, 2), contentType: "application/json" });
 });
+
+test("Température indisponible : la mention A:G reste lisible sur les 19 résolutions", async ({ page, request }, info) => {
+  test.setTimeout(180_000);
+  await loginPilot(page, request, "P04", { temperature: false });
+  await page.getByRole("button", { name: "02 Feuille de match", exact: true }).click();
+  const panel = page.locator(".match-ceremony.is-active .yellow-cards-panel");
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    for (const mode of ["normal", "celebration"]) {
+      if (mode === "celebration") await page.getByRole("button", { name: "Mode célébration", exact: true }).click();
+      await panel.scrollIntoViewIfNeeded();
+      await expect(panel).toContainText("Température : Indisponible");
+      const geometry = await panel.evaluate(element => {
+        const panelBox = element.getBoundingClientRect();
+        const text = [...element.querySelectorAll("small,p")].flatMap(child => {
+          const range = document.createRange();
+          range.selectNodeContents(child);
+          return [...range.getClientRects()];
+        });
+        return {
+          x: Math.max(0, ...text.map(r => Math.max(panelBox.left - r.left, r.right - panelBox.right))),
+          y: Math.max(0, ...text.map(r => Math.max(panelBox.top - r.top, r.bottom - panelBox.bottom))),
+          page: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      expect.soft(geometry.x, `${width}×${height} ${mode} largeur de texte`).toBeLessThanOrEqual(1);
+      expect.soft(geometry.y, `${width}×${height} ${mode} hauteur de texte`).toBeLessThanOrEqual(1);
+      expect.soft(geometry.page).toBeLessThanOrEqual(1);
+      if ([1366, 1440, 390, 320].includes(width) && height !== 650)
+        await panel.screenshot({ path: info.outputPath(`${width}x${height}-${mode}-temperature.png`) });
+      if (mode === "celebration") await page.getByRole("button", { name: "Sortir du mode Célébration", exact: true }).click();
+    }
+  }
+});

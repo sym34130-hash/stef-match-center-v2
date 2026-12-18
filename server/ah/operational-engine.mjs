@@ -19,12 +19,6 @@ export function buildLot10Engine(buffer, config, targets, policy = {}) {
   const originalExclusions=new Set(targets.globalExcludedTravelCodes??[]);
   const base = excluded.every(code=>originalExclusions.has(code)) ? initial
     : buildConfiguredAh(buffer, config, { ...targets, globalExcludedTravelCodes: excluded });
-  const exclusions = new Set(excluded);
-  base.qualified = base.qualified.map(r => exclusions.has(r.travelCode)
-    ? { ...r, retained: false, reason: 'travel-exclusion' } : r);
-  const originallySelected = new Set(base.selected.sourceRows);
-  base.selected.sourceRows = base.qualified.filter(r => r.retained && originallySelected.has(r.sourceRow)).map(r => r.sourceRow);
-  base.selected.rows = base.selected.sourceRows.length;
   const raw = buildCandidatesFromConfiguredBase(base, config, { ...targets, globalExcludedTravelCodes: excluded });
   const selected = new Set(base.selected.sourceRows);
   const rows = base.qualified.filter(r => selected.has(r.sourceRow));

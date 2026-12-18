@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 
 
 import * as XLSX from "xlsx";
@@ -15,8 +16,15 @@ test("contrat V2 : A:H suffit et les feuilles/TCD auxiliaires ne pilotent aucun 
   assert.equal(before.snapshot.validation.importReadiness.status, "complete");
   const book = XLSX.read(reference);
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["FAUX TCD",999999]]), "TCD PPT");
-  const withPivot = buildSnapshotFromWorkbook(XLSX.write(book, {type:"buffer",bookType:"xlsx"}), "reference.xlsx", "058");
+  const pivotBytes = XLSX.write(book, {type:"buffer",bookType:"xlsx"});
+  const withPivot = buildSnapshotFromWorkbook(pivotBytes, "reference.xlsx", "058");
   assert.equal(withPivot.ok,true);
+  // A changed physical workbook invalidates reuse even when its business content is identical.
+  const hash = buffer => createHash("sha256").update(buffer).digest("hex");
+  assert.equal(before.snapshot.candidate.calculationSourceDigest, hash(reference));
+  assert.equal(withPivot.snapshot.candidate.calculationSourceDigest, hash(pivotBytes));
+  assert.notEqual(hash(reference), hash(pivotBytes));
+  withPivot.snapshot.candidate.calculationSourceDigest = before.snapshot.candidate.calculationSourceDigest;
   withPivot.snapshot.importedAt = before.snapshot.importedAt;
   assert.deepEqual(withPivot.snapshot,before.snapshot);
   assert.deepEqual(before.snapshot.operationalScore.indicators,{passRate:50,loadingPercent:100,unloadingPercent:66.7,possessionPercent:66.7});

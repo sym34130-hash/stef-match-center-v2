@@ -44,14 +44,14 @@ function buildCandidatesFromConfiguredBaseInternal(base, config, {
   const selectedRows = new Set(base.selected.sourceRows);
   const globalExcluded = new Set(globalExcludedTravelCodes);
   const receptionExcluded = new Set(receptionExcludedTravelCodes);
-  const rows = base.qualified.filter(row => selectedRows.has(row.sourceRow)
-    && !globalExcluded.has(row.travelCode));
+  const referenceRows = base.qualified.filter(row => row.reason !== "travel-exclusion" && !globalExcluded.has(row.travelCode));
+  const rows = referenceRows.filter(row => selectedRows.has(row.sourceRow));
 
   // The historical position presence lookup is independent of the active
   // match period. DZ uses the filtered pivot reference, not the user window.
-  const zonedPositions = new Set(base.qualified.filter(row => row.operationType === "ZONAGE"
+  const zonedPositions = new Set(referenceRows.filter(row => row.operationType === "ZONAGE"
     && row.position).map(row => row.position));
-  const dzRows = base.qualified.filter(row => (config.dzPivotScope === "selected-period"
+  const dzRows = referenceRows.filter(row => (config.dzPivotScope === "selected-period"
     ? selectedRows.has(row.sourceRow) : row.retained) && row.position
     && inWindow(row.serial, config.dzReferenceWindow));
   const dzByPosition = new Map([...Map.groupBy(dzRows, row => row.position)]

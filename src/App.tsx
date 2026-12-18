@@ -740,6 +740,10 @@ export default function App() {
               </button>
             );
           })}
+          <button className="nav-item compact-agency-switch" type="button" onClick={handleLogout}>
+            <span className="nav-step" aria-hidden="true"><Lock size={15} /></span>
+            <span>Changer d'agence</span>
+          </button>
         </nav>
         <button className="logout-button" type="button" onClick={handleLogout}>
           <Lock size={16} />
@@ -4020,7 +4024,11 @@ function PlayerSheet({ snapshot, player, onBack, onSelect }: { snapshot: Snapsho
 
       <section className="metric-row essential">
         <Metric icon={Target} label="Indice volume" value={`${player.volumeIndex}`} detail={`Contribution équipe ${player.contributionPercent}%`} tone="primary" />
-        <Metric icon={Shirt} label="Poste de référence" value={displayRole(player.role)} detail={`${player.dominantShare}% de l'activité majoritaire`} />
+        <Metric icon={Shirt}
+          label={player.roleSource === "dated-assignment" ? "Poste attribué" : player.roleSource === "observed-activity" ? "Rôle observé" : "Rôle indiqué"}
+          value={displayRole(player.role)}
+          detail={player.roleSource === "observed-activity" ? `Déduit de l’activité dominante · ${player.dominantShare}%` : `${player.dominantShare}% de l’activité majoritaire`}
+        />
         <Metric icon={Sparkles} label="Polyvalence" value={`${player.polyvalence}%`} detail={`${player.operationTypes} activité(s)`} />
         <Metric icon={Clock3} label="Activité" value={playerTimeRange(player)} detail="Première - dernière opération" />
       </section>
@@ -4144,6 +4152,7 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
   const lightboxRef = useRef<HTMLDivElement>(null);
   const planModeRef = useRef(planMode);
   planModeRef.current = planMode;
+  const localDraftBackup = useRef<{ key: string; value: string | null } | null>(null);
   const sharedPlanReady = sharedPlan?.ready;
   const sharedPlanValue = sharedPlan?.plan;
 
@@ -4209,6 +4218,14 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
     setFeedback(null);
   }
 
+  function abandonLocalDraft() {
+    const backup = localDraftBackup.current;
+    if (!backup) return;
+    if (backup.value === null) removeStorageValue("local", backup.key);
+    else writeStorageValue("local", backup.key, backup.value);
+    localDraftBackup.current = null;
+  }
+
   async function saveTvPlan() {
     let completionFeedback: CauserieToast = null;
     const nextPlan = {
@@ -4225,6 +4242,7 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
       setPlan(normalizedPlan);
       setPlanDraft(normalizedPlan);
       setPlanMode("view");
+      localDraftBackup.current = null;
       onPlanSaved?.(normalizedPlan);
       completionFeedback = { title: "Brief enregistré", detail: "Les consignes du brief équipe sont à jour.", tone: "success" };
       setFeedback(completionFeedback);
@@ -4238,12 +4256,10 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
         setFeedback({ title: "Brief non enregistré", detail: error.message, tone: "error" });
         return;
       }
-      setPlan(nextPlan);
-      setPlanDraft(nextPlan);
-      setPlanMode("view");
+      const key = causerieStorageKey(snapshot);
+      localDraftBackup.current ??= { key, value: readStorageValue("local", key) };
       writeLocalCauseriePlan(snapshot, nextPlan);
-      onPlanSaved?.(nextPlan);
-      completionFeedback = { title: "Sauvegarde locale uniquement", detail: "Le plan est conservé sur ce poste.", tone: "warning" };
+      completionFeedback = { title: "Sauvegarde locale uniquement", detail: "Le brouillon reste ouvert. Réessaie d’enregistrer quand la connexion revient.", tone: "warning" };
       setFeedback(completionFeedback);
     } finally {
       setSavingPlan(false);
@@ -4269,7 +4285,7 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
             </button>
           ) : (
             <div className="tv-edit-actions">
-              <button className="tv-edit-button" type="button" onClick={() => { setPlanDraft(plan); setPlanMode("view"); setFeedback(null); }} disabled={savingPlan}>Annuler</button>
+              <button className="tv-edit-button" type="button" onClick={() => { abandonLocalDraft(); setPlanDraft(plan); setPlanMode("view"); setFeedback(null); setConflictingPlan(null); }} disabled={savingPlan}>Annuler</button>
               <button className="primary-button compact" type="button" onClick={saveTvPlan} disabled={savingPlan}>
                 <Save size={15} /> {savingPlan ? "Enregistrement..." : "Enregistrer"}
               </button>
@@ -4421,6 +4437,7 @@ function BriefTeamPlan({ snapshot, session, sharedPlan, causerieRevision, onPlan
         </div>
         {feedback && <p className={`tv-plan-feedback ${feedback.tone}`} role={feedback.tone === "error" && !conflictingPlan ? "alert" : "status"}>{feedback.title} · {feedback.detail}</p>}
         {conflictingPlan && <div role="alert"><p>Ta saisie locale est conservée. La version serveur contient une autre modification.</p><button className="secondary-button" type="button" onClick={() => {
+          abandonLocalDraft();
           setPlan(conflictingPlan); setPlanDraft(conflictingPlan); setPlanMode("view"); onPlanSaved?.(conflictingPlan); setConflictingPlan(null);
         }}>Abandonner ma saisie et charger la version serveur</button></div>}
       </div>

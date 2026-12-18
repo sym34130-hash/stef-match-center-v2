@@ -575,6 +575,25 @@ app.post("/api/agencies/:agencyCode/time-range", requireAgency, async (req, res)
       const excludedTravelCodes = await readExcludedTravelCodesForSnapshot(req.agency.code, currentSnapshot, period);
       const receptionExclusions = await readReceptionExclusionsForSnapshot(req.agency.code, currentSnapshot, period);
       const loadingExclusions = await readLoadingExclusionsForSnapshot(req.agency.code, currentSnapshot, period);
+      // The persisted calculation is reusable only for the same source and scope.
+      // Keep its timestamp, revision and composition cache intact on a no-op.
+      if (currentSnapshot?.summary.operations > 0 &&
+          currentSnapshot.match.periodStart === period.start &&
+          currentSnapshot.match.periodEnd === period.end &&
+          (!currentSnapshot.dailyIndicators ||
+            canUsePdfIndicators(pdfAssociation(currentSnapshot.dailyIndicators, currentSnapshot))) &&
+          Object.entries(normalizePerformanceCriteria(criteria)).every(([key, value]) =>
+            currentSnapshot.performanceCriteria?.[key] === value) &&
+          sameTravelCodeList(currentSnapshot.excludedTravelCodes, excludedTravelCodes) &&
+          JSON.stringify(normalizeReceptionExclusions({
+            travels: currentSnapshot.receptionScope?.excludedTravels,
+            clients: currentSnapshot.receptionScope?.excludedClients,
+          })) === JSON.stringify(receptionExclusions) &&
+          JSON.stringify(normalizeLoadingRules(currentSnapshot.loadingScope?.excludedTravels)) === JSON.stringify(loadingExclusions) &&
+          currentSnapshot.candidate?.calculationSourceDigest === createHash("sha256").update(buffer).digest("hex")) {
+        res.json({ message: "PLAGE HORAIRE ACTUALISÉE", snapshot: currentSnapshot });
+        return;
+      }
       const result = await buildSnapshotFromWorkbook(
         buffer,
         currentSnapshot?.sourceName ?? "match.xlsx",

@@ -37,6 +37,12 @@ Certains identifiants internes hérités des lots précédents restent stables p
 - Les profils de continuité restent spécifiques au corpus connu. Une extraction d'une nouvelle agence doit être réconciliée avant certification opérationnelle.
 - DST : ouvert, accepté et hors périmètre ; aucune nouvelle correction de fuseau n'est introduite.
 
+## Exclusion globale d'un voyage
+
+Les opérations du voyage exclu restent traçables dans la source, avec le motif `travel-exclusion`. Elles sortent des populations actives et des références de qualification, de première réception, de durée DZ et de présence d'un zonage. Les exclusions limitées au chargement ou à la réception gardent leur périmètre propre.
+
+Si le seul ZONAGE d'une position est exclu, sa réception reste soumise à la qualification habituelle. Elle sort de la population des Passes. La Possession conserve la réception dans son dénominateur et ne la compte plus comme zonée. Le Diagnostic peut alors afficher « Zonage absent ». Un autre ZONAGE admissible conserve l'éligibilité selon les définitions de chaque indicateur. Les séries horaires et le score suivent le recalcul. Retirer l'exclusion recalcule à partir du même fichier source.
+
 ## Isolation
 
 Le nouveau dépôt est autonome, sans historique Git de V1, import réel, capture confidentielle, sauvegarde personnelle ni secret. Les dépendances locales sont installées indépendamment. Les seuls exemples publiables sont fictifs.

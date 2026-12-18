@@ -9,6 +9,7 @@ export type Agency = {
 export type Player = {
   name: string;
   role: string;
+  roleSource?: "dated-assignment" | "observed-activity";
   operations: number;
   positions: number;
   positionsByType?: Partial<Record<"CHG" | "DECHG" | "ZONAGE", number>>;

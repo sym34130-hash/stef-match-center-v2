@@ -1,21 +1,45 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import net from 'node:net';import {once}from 'node:events';import {spawn}from 'node:child_process';import {fileURLToPath}from'node:url';
-import{pilotWorkbook}from'../tests/fixtures/pilot-workbook.mjs';
+import{pilotRows,rawWorkbook}from'../tests/fixtures/pilot-workbook.mjs';
 import{small106jPdf}from'../tests/fixtures/report106j.mjs';
 const application=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const credential=agency=>'SYNTHETIC-ONLY-'+agency;
 async function port(){const s=net.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 test('V2 native server: A:H import, recalculation, manual state, restart, errors and agency isolation',{timeout:180000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'stef-v2-native-')),runtime=application,data=path.join(dir,'agencies'),p=await port(),url=`http://127.0.0.1:${p}`;let child,logs='';
- async function start(){child=spawn(process.execPath,['server/index.mjs'],{cwd:runtime,env:{...process.env,NODE_ENV:'production',STEF_BIND_HOST:'127.0.0.1',PORT:String(p),STEF_DATA_DIR:data,STEF_AGENCIES_JSON:JSON.stringify(['058','01K'].map(code=>({code,name:'Agence synthétique '+code,accessCode:credential(code),canImport:true})))},stdio:['ignore','pipe','pipe']});child.stderr.on('data',d=>logs+=d);for(let n=0;n<100;n++){try{if((await fetch(url+'/api/health')).ok)return;}catch{/* startup */}await new Promise(r=>setTimeout(r,100));}throw Error(logs);}
+ async function start(){child=spawn(process.execPath,['server/index.mjs'],{cwd:runtime,env:{...process.env,NODE_ENV:'production',STEF_BIND_HOST:'127.0.0.1',PORT:String(p),STEF_DATA_DIR:data,STEF_AGENCIES_JSON:JSON.stringify([...['058','01K'].map(code=>({code,name:'Agence synthétique '+code,accessCode:credential(code),canImport:true})),{code:'058',name:'Agence synthétique 058',accessCode:credential('reader'),canImport:false}])},stdio:['ignore','pipe','pipe']});child.stderr.on('data',d=>logs+=d);for(let n=0;n<100;n++){try{if((await fetch(url+'/api/health')).ok)return;}catch{/* startup */}await new Promise(r=>setTimeout(r,100));}throw Error(logs);}
  async function stop(){if(child&&child.exitCode===null){child.kill('SIGTERM');await once(child,'exit');}}
  async function api(route,body,agency='058',method='POST'){const r=await fetch(url+'/api/agencies/'+agency+route,{method:body===undefined?'GET':method,headers:{'x-access-code':credential(agency),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};}
- const bytes=pilotWorkbook('058');
+ const rows=pilotRows('058');
+ rows.find(row=>row[2]==='ZONAGE'&&row[3]==='OK-0')[4]='DECHG-UNKNOWN';
+ rows.push(['OPERATEUR SYNTHETIQUE',rows[0][1],'CHG','SYN-REFERENCE','SYN-REFERENCE','058','EX',null]);
+ const bytes=rawWorkbook(rows);
  const capture='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
  async function upload(b,name='raw.xlsx'){const form=new FormData();form.set('file',new Blob([b]),name);const r=await fetch(url+'/api/agencies/058/import',{method:'POST',headers:{'x-access-code':credential('058')},body:form});return {status:r.status,...await r.json()};}
  try{
  await start();const health=await fetch(url+'/api/health');assert.equal(health.status,200);assert.equal(health.headers.get('etag'),null);const imported=await upload(bytes);assert.equal(imported.status,200,JSON.stringify(imported));assert.equal(imported.snapshot.operationalScore.status,'available');const date=imported.snapshot.match.date;
+ const readerHeaders={'x-access-code':credential('reader')};
+ assert.equal((await fetch(url+'/api/agencies/058/snapshot',{headers:readerHeaders})).status,200);
+ assert.equal((await fetch(url+'/api/agencies/01K/snapshot',{headers:readerHeaders})).status,401);
+ const readerFile=new FormData();readerFile.set('file',new Blob([bytes]),'reader.xlsx');
+ assert.equal((await fetch(url+'/api/agencies/058/import',{method:'POST',headers:readerHeaders,body:readerFile})).status,403);
+ assert.equal((await fetch(url+'/api/agencies/058/time-range',{method:'POST',headers:{...readerHeaders,'content-type':'application/json'},body:JSON.stringify({start:'13:00',end:'16:00'})})).status,403);
+ const beforeSameRange=await api('/sync-state');
+ const sameRange=await api('/time-range',{start:imported.snapshot.match.periodStart,end:imported.snapshot.match.periodEnd,criteria:imported.snapshot.performanceCriteria});
+ assert.equal(sameRange.status,200);assert.equal(sameRange.snapshot.importedAt,imported.snapshot.importedAt);
+ assert.deepEqual(sameRange.snapshot.operationalScore,imported.snapshot.operationalScore);
+ assert.equal((await api('/sync-state')).snapshotRevision,beforeSameRange.snapshotRevision);
+
  const saved=await api('/causerie',{matchDate:date,expectedRevision:null,plan:{briefLayoutVersion:2,team:'Equipe locale',attack:['SAV conservé'],midfield:['Expédition conservée'],defense:['SST conservé'],coach:{tactic:'Priorité conservée',priority:'Priorité SST conservée'},redCards:'Contrôle manuel conservé',mercato:'Profil de recette',mercatoProfiles:{'profil de recette':'female'},attachments:{attack:[capture],midfield:[capture,capture],defense:[capture]}}});assert.equal(saved.status,200,JSON.stringify(saved));
  assert.equal((await api('/causerie',{matchDate:date,expectedRevision:null,plan:{team:'stale'}})).status,409);
+ const withoutZone=await api('/travel-exclusions',{travelCode:'DECHG-UNKNOWN',excluded:true});
+ assert.equal(withoutZone.status,200);
+ assert.deepEqual([withoutZone.snapshot.summary.duelWon,withoutZone.snapshot.summary.duelTotal],[38,78]);
+ assert.equal(withoutZone.snapshot.summary.possessionPositions.matched,39);
+ const reinstated=await api('/travel-exclusions',{travelCode:'DECHG-UNKNOWN',excluded:false});
+ assert.equal(reinstated.status,200);
+ for(const field of ['summary','hourlyPerformance','overallHourlyPerformance','zonageDiagnostic','operationalScore']){
+  assert.deepEqual(reinstated.snapshot[field],imported.snapshot[field],field);
+ }
  const code=imported.snapshot.unloadingDuelQuality.duels[0].travelCode;
  const excluded=await api('/travel-exclusions',{travelCode:code,excluded:true});assert.equal(excluded.status,200);assert.equal(excluded.snapshot.excludedTravelCodes.includes(code),true);
  const configs=await api('/league-configs');const changed=await api('/league-configs',{configs:configs.configs.map(x=>({...x,scoreTargetPercent:57,zonageMinutes:27,loadingSeconds:142,unloadingSeconds:52})),expectedRevision:configs.leagueConfigRevision},'058','PUT');assert.equal(changed.status,200,JSON.stringify(changed));

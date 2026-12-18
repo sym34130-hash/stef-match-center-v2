@@ -16,15 +16,15 @@ export function qualificationTrace(base, config) {
   const window=config.operatorReferenceWindow;
   const within=r=>{if(window.kind==='all-import')return true;const m=minute(r.serial),a=parse(window.start),b=parse(window.endExclusive);return a<b?m>=a&&m<b:m>=a||m<b;};
   const key=r=>config.operatorAggregationScope==='operational-day'?`${Math.floor(r.serial-parse(config.operationalDayStart)/1440)}\0${r.operator}`:r.operator;
-  const grouped=Map.groupBy(base.qualified.filter(within),key);
+  const grouped=Map.groupBy(base.qualified.filter(row => row.reason !== "travel-exclusion" && within(row)),key);
   const groups=new Map([...grouped].map(([k,rs])=>[k,{count:rs.length,duration:(Math.max(...rs.map(r=>r.serial))-Math.min(...rs.map(r=>r.serial)))*86400}]));
   return base.qualified.map(r=>{
     const reference=groups.get(key(r)),duration=reference?.duration??null;
     return {sourceRow:r.sourceRow,operator:r.operator,travelCode:r.travelCode,position:r.position,serial:r.serial,operationType:r.operationType,retained:r.retained,reason:r.reason,
       referenceWindow:window,scope:config.operatorAggregationScope,referenceRows:reference?.count??null,referenceDurationSeconds:duration,
       thresholds:{minimumOperations:config.operatorMinimumOperations,minimumDurationSeconds:config.operatorMinimumDurationSeconds},
-      interpretation:!reference?'absent-from-reference-window':r.reason==='operator-threshold'?'below-explicit-thresholds'
-        :r.reason==='reception-not-first-minute'?'not-first-DECHG-minute':r.reason==='travel-exclusion'?'travel-exclusion':'retained'};
+      interpretation:r.reason==='travel-exclusion'?'travel-exclusion':!reference?'absent-from-reference-window':r.reason==='operator-threshold'?'below-explicit-thresholds'
+        :r.reason==='reception-not-first-minute'?'not-first-DECHG-minute':'retained'};
   });
 }
 export function applyPassRecommendation(raw,config,threshold,mode='seconds-inclusive-minute'){

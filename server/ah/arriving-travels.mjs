@@ -4,7 +4,7 @@ const epoch=Date.UTC(1899,11,30);
 const wallMillis=serial=>new Date(epoch+serial*86400000).getTime();
 const minute=serial=>{const d=new Date(wallMillis(serial));return d.getUTCHours()*60+d.getUTCMinutes();};
 export function historicalArrivalAnnotations(items,rows,period) {
-  const zoned=new Set(rows.filter(r=>r.operationType==='ZONAGE'&&r.position).map(r=>r.position));
+  const zoned=new Set(rows.filter(r=>r.operationType==='ZONAGE'&&r.position&&r.reason!=='travel-exclusion').map(r=>r.position));
   const first=new Map();
   for(const row of rows) {
     if(!row.retained||row.operationType!=='DECHG'||!row.travelCode||!zoned.has(row.position)||!Number.isFinite(row.serial))continue;

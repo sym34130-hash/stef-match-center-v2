@@ -122,7 +122,9 @@ function buildConfiguredAhInternal(buffer, config, { loadingTargetSeconds, globa
   const dayStart = parseClock(config.operationalDayStart) / 1440;
   const operationalDay = serial => Math.floor(serial - dayStart);
   const scopedKey = (serial, code) => `${operationalDay(serial)}\u0000${code}`;
-  const referenceRows = rows.filter(row => inWindow(row.serial, config.operatorReferenceWindow));
+  const excludedGlobal = new Set(globalExcludedTravelCodes.map(value));
+  const included = rows.filter(row => !excludedGlobal.has(row.travelCode));
+  const referenceRows = included.filter(row => inWindow(row.serial, config.operatorReferenceWindow));
   const operators = new Map();
   const operatorKey = row => config.operatorAggregationScope === "operational-day"
     ? scopedKey(row.serial, row.operator) : row.operator;
@@ -138,7 +140,7 @@ function buildConfiguredAhInternal(buffer, config, { loadingTargetSeconds, globa
       || item.operations < config.operatorMinimumOperations;
   };
   const firstReceptionMinute = new Map();
-  const receptionGroups = Map.groupBy(rows.filter(row => row.operationType === "DECHG" && row.position),
+  const receptionGroups = Map.groupBy(included.filter(row => row.operationType === "DECHG" && row.position),
     row => scopedKey(row.serial, row.position));
   const ambiguousReceptionKeys = new Set([...receptionGroups]
     .filter(([, items]) => new Set(items.map(row => row.travelCode).filter(Boolean)).size > 1)
@@ -146,10 +148,12 @@ function buildConfiguredAhInternal(buffer, config, { loadingTargetSeconds, globa
   // The researched historical filter uses the first clock minute of a
   // position across the import. Keep that contract for parity; reused
   // positions on other days are reported as unresolved, not silently fixed.
-  for (const row of rows) if (row.operationType === "DECHG" && row.position)
+  for (const row of included) if (row.operationType === "DECHG" && row.position)
     firstReceptionMinute.set(row.position,
       Math.min(firstReceptionMinute.get(row.position) ?? Infinity, firstMinute(row.serial)));
   const qualified = rows.map(row => {
+    if (excludedGlobal.has(row.travelCode))
+      return { ...row, retained: false, reason: "travel-exclusion", receptionAmbiguous: false };
     const operatorRejected = operatorExcluded(row);
     const receptionKey = scopedKey(row.serial, row.position);
     const duplicateReception = row.operationType === "DECHG" && row.position
@@ -161,8 +165,7 @@ function buildConfiguredAhInternal(buffer, config, { loadingTargetSeconds, globa
   });
   const selected = qualified.filter(row => row.retained && inWindow(row.serial, config.analysisWindow));
   const selectedWithoutReference = qualified.filter(row => inWindow(row.serial, config.analysisWindow)
-    && !operators.has(operatorKey(row)));
-  const excludedGlobal = new Set(globalExcludedTravelCodes.map(value));
+    && row.reason === "operator-reference-missing");
   const excludedLoading = new Set(loadingExcludedTravelCodes.map(value));
   const loadingSource = qualified.filter(row => row.retained && row.operationType === "CHG"
     && inWindow(row.serial, config.loadingReferenceWindow) && row.segmentType && row.position && row.travelCode);
@@ -177,7 +180,7 @@ function buildConfiguredAhInternal(buffer, config, { loadingTargetSeconds, globa
     const secondsPerPosition = durationSeconds / positionRows;
     const roundedSecondsPerPosition = Math.round(secondsPerPosition);
     const eligible = positionRows >= config.loadingMinimumPositionRows && roundedSecondsPerPosition > 0
-      && inWindow(first, config.analysisWindow) && !excludedGlobal.has(travelCode);
+      && inWindow(first, config.analysisWindow);
     return { travelCode, operationalDate, first, last, positionRows,
       distinctPositions: new Set(operations.map(row => row.position)).size,
       durationSeconds, secondsPerPosition, roundedSecondsPerPosition, eligible,

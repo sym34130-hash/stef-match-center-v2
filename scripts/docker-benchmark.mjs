@@ -74,6 +74,14 @@ for(let repetition=1;repetition<=repetitions;repetition++){
       await measure('recalculate-'+n,()=>api('/time-range',{start:'13:00',end:n%2?'15:00':'22:30',criteria:{zonageMinutes:n%2?27:30,loadingSeconds:n%2?142:165,unloadingSeconds:n%2?52:60,scoreTargetPercent:50}}));
       await measure('pdf-import-'+n,()=>upload(small106jPdf('17 septembre 2026'),{pdf:true}));
     }
+    const rangeSnapshot=(await api('/snapshot')).snapshot;
+    const beforeRepeatedRange=await api('/sync-state');
+    for(let n=0;n<3;n++)await measure('unchanged-period-'+n,async()=>{
+      const s=(await api('/time-range',{start:rangeSnapshot.match.periodStart,end:rangeSnapshot.match.periodEnd,criteria:rangeSnapshot.performanceCriteria})).snapshot;
+      assert.equal(s.importedAt,rangeSnapshot.importedAt);
+      assert.deepEqual(s.operationalScore,rangeSnapshot.operationalScore);
+    });
+    assert.equal((await api('/sync-state')).snapshotRevision,beforeRepeatedRange.snapshotRevision);
     await measure('navigation-and-export-during-import',async()=>{
       const s=(await api('/snapshot',undefined,{agency:'059',key:other})).snapshot,c=s.performanceCriteria;
       const rules=await api('/score-rules?leagueId=argent',undefined,{agency:'059',key:other});

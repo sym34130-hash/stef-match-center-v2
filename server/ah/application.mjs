@@ -17,34 +17,99 @@ const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim
 const iso=d=>new Date(Date.UTC(1899,11,30)+d*86400000).toISOString().slice(0,10);
 const minute=s=>Math.floor(Math.round(s%1*86400)/60);
 const textMinute=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
-function identify(buffer,agency,periodInput){
- const {book}=operationalWorkbook(buffer);
- const sheet=book.Sheets['Données'];if(!sheet)throw new Error('Onglet Données absent.');
- const values=XLSX.utils.sheet_to_json(sheet,{header:1,range:'A1:H'+(XLSX.utils.decode_range(sheet['!ref']??'A1').e.r+1),defval:''});
- const temperature=norm(values[0]?.[7]).includes('temperature');
- const profile=structuredClone(agency==='01K'?profiles.montpellier01k:temperature?profiles.qfc058:profiles.agen058old);
- profile.sourceProfile=temperature?'temperature-h-v1':'legacy-filter-h-v0';profile.agencyCode=agency;
- const start=periodInput.start??profile.analysisWindow.start;
- const originalEnd=(textMinute(profile.analysisWindow.endExclusive)+1439)%1440;
- const end=periodInput.end??`${String(Math.floor(originalEnd/60)).padStart(2,'0')}:${String(originalEnd%60).padStart(2,'0')}`;
- const period=normalizeTimeRange(start,end),last=(period.endMinutes+1)%1440;
- profile.analysisWindow={kind:'clock',start:period.start,endExclusive:`${String(Math.floor(last/60)).padStart(2,'0')}:${String(last%60).padStart(2,'0')}`};
- const selected=values.slice(1).map(r=>r[1]).filter(Number.isFinite).filter(s=>{const m=minute(s);return period.isOvernight?m>=period.startMinutes||m<=period.endMinutes:m>=period.startMinutes&&m<=period.endMinutes;});
- const dates=Map.groupBy(selected,s=>Math.floor(s-textMinute(profile.operationalDayStart)/1440));
- const dominant=[...dates].sort((a,b)=>b[1].length-a[1].length||b[0]-a[0])[0];
- const serial=dominant?dominant[1][0]:values.slice(1).map(r=>r[1]).find(Number.isFinite);
- if(!Number.isFinite(serial))throw new Error('Aucune date opérationnelle exploitable.');
- profile.referenceDate=iso(Math.floor(serial-textMinute(profile.operationalDayStart)/1440));
- profile.configurationId=`local-continuity-${agency.toLowerCase()}-${profile.sourceProfile}`;profile.dzPivotScope='retained-import';
- const policy=temperature&&agency==='058'&&profile.referenceDate==='2026-11-06'?{manualExcludedTravelCodes:['EMBA00','AQJOU3'],minimumTravelRows:8,evidence:'V4 exclusion policy transcribed in Lot10, effective reference 2026-11-06'}:{};
- const temperatureCellTypes=Object.fromEntries(values.slice(1).map((_,i)=>[i+2,sheet['!data']?.[i+1]?.[7]?.t]));
- return {profile,policy,period,temperatureCellTypes};
+const datedPolicies = {
+  "058": {
+    "2026-11-06": {
+      profileKey: "qfc058",
+      exclusions: {
+        manualExcludedTravelCodes: ["EMBA00", "AQJOU3"],
+        minimumTravelRows: 8,
+        evidence: "V4 exclusion policy transcribed in Lot10, effective reference 2026-11-06",
+      },
+    },
+  },
+};
+
+function inPeriod(serial, period) {
+  const clock = minute(serial);
+  return period.isOvernight
+    ? clock >= period.startMinutes || clock <= period.endMinutes
+    : clock >= period.startMinutes && clock <= period.endMinutes;
 }
+
+function profilePeriod(profile, input = {}) {
+  const endMinute = (textMinute(profile.analysisWindow.endExclusive) + 1439) % 1440;
+  const end = `${String(Math.floor(endMinute / 60)).padStart(2, "0")}:${String(endMinute % 60).padStart(2, "0")}`;
+  return normalizeTimeRange(input.start ?? profile.analysisWindow.start, input.end ?? end);
+}
+
+function identify(buffer, agency, periodInput) {
+  const { book } = operationalWorkbook(buffer);
+  const sheet = book.Sheets["Données"];
+  if (!sheet) throw new Error("Onglet Données absent.");
+  const values = XLSX.utils.sheet_to_json(sheet, {
+    header: 1, range: "A1:H" + (XLSX.utils.decode_range(sheet["!ref"] ?? "A1").e.r + 1), defval: "",
+  });
+  const sourceRows = values.slice(1);
+  const serials = sourceRows.map(row => row[1]).filter(Number.isFinite);
+  if (!serials.length) throw new Error("Aucune date opérationnelle exploitable.");
+
+  const agencyCode = String(agency ?? "").trim().toUpperCase();
+  const baseKey = agencyCode === "01K" ? "montpellier01k" : "agen058old";
+  const baseProfile = profiles[baseKey];
+  const operationalDay = serial => Math.floor(serial - textMinute(baseProfile.operationalDayStart) / 1440);
+  // Identify any dated policy in the import, independently of column H or the selected UI window.
+  const referencePeriod = profilePeriod(baseProfile);
+  const referenceSerials = serials.filter(serial => inPeriod(serial, referencePeriod));
+  const referenceDays = new Set((referenceSerials.length ? referenceSerials : serials).map(serial => iso(operationalDay(serial))));
+  const agencyPolicies = Object.hasOwn(datedPolicies, agencyCode) ? datedPolicies[agencyCode] : {};
+  const matchingPolicies = [...referenceDays].filter(day => Object.hasOwn(agencyPolicies, day));
+  if (matchingPolicies.length && referenceDays.size > 1) {
+    throw new Error("Profil métier ambigu : l’extraction mélange une journée avec exclusions datées et d’autres journées. Importe chaque journée séparément.");
+  }
+  const datedPolicy = agencyPolicies[matchingPolicies[0]];
+  const profileKey = datedPolicy?.profileKey ?? baseKey;
+  const profile = structuredClone(profiles[profileKey]);
+  const period = profilePeriod(profile, periodInput);
+
+  const serialByDay = Map.groupBy(serials.filter(serial => inPeriod(serial, period)), operationalDay);
+  const dominant = [...serialByDay].sort((a, b) => b[1].length - a[1].length || b[0] - a[0])[0];
+  const nextMinute = (period.endMinutes + 1) % 1440;
+  profile.analysisWindow = {
+    kind: "clock",
+    start: period.start,
+    endExclusive: `${String(Math.floor(nextMinute / 60)).padStart(2, "0")}:${String(nextMinute % 60).padStart(2, "0")}`,
+  };
+  profile.referenceDate = iso(dominant?.[0] ?? operationalDay(serials[0]));
+  profile.configurationId = `local-continuity-${agencyCode.toLowerCase()}-${profileKey}`;
+  profile.agencyCode = agency;
+  profile.dzPivotScope = "retained-import";
+
+  const temperature = norm(values[0]?.[7]).includes("temperature");
+  profile.sourceProfile = temperature ? "temperature-h-v1" : "legacy-filter-h-v0";
+  const temperatureCellTypes = temperature
+    ? Object.fromEntries(sourceRows.map((_, i) => [i + 2, sheet["!data"]?.[i + 1]?.[7]?.t]))
+    : {};
+  return {
+    profile, period, temperatureCellTypes, policy: datedPolicy?.exclusions ?? {},
+    profileStatus: agencyCode === "058" || agencyCode === "01K" ? "documented" : "unverified",
+  };
+}
+function snapshotCacheKey(sourceDigest, sourceName, agency, params) {
+  return JSON.stringify([
+    sourceDigest, sourceName, agency, params.start ?? null, params.end ?? null,
+    normalizePerformanceCriteria(params.criteria), params.dailyIndicators ?? null,
+    params.excludedTravelCodes ?? [], params.loadingExclusions ?? [],
+    params.receptionExclusions?.travels ?? [], params.receptionExclusions?.clients ?? [],
+  ]);
+}
+
 export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
  try{
-  const key=crypto.createHash('sha256').update(buffer).update(JSON.stringify([sourceName,agency,params])).digest('hex');
+  const sourceDigest=crypto.createHash('sha256').update(buffer).digest('hex');
+  const key=snapshotCacheKey(sourceDigest,sourceName,agency,params);
   if(cache.has(key)){const snapshot=structuredClone(cache.get(key));snapshot.importedAt=new Date().toISOString();return {ok:true,snapshot};}
-  const {profile,policy,period,temperatureCellTypes}=measurePhase('identify-profile',()=>identify(buffer,agency,params)),criteria=normalizePerformanceCriteria(params.criteria);
+  const {profile,policy,period,temperatureCellTypes,profileStatus}=measurePhase('identify-profile',()=>identify(buffer,agency,params)),criteria=normalizePerformanceCriteria(params.criteria);
   const contract={version:1,revision:1,actor:'local-continuity-policy-v1',evidence:'Existing Excel qualification profiles; local comparison, no daily user approval',effectiveFrom:'2000-01-01',effectiveTo:'2099-12-31',config:profile,
    targets:{zonageMinutes:criteria.zonageMinutes,loadingTargetSeconds:criteria.loadingSeconds,unloadingTargetSeconds:criteria.unloadingSeconds},dzValidation:{status:'unknown'},clientExclusions:{state:'unknown'},recommendations:{passes:'seconds-inclusive-minute',possession:'historical-statistic'}};
   const refs={version:1,revision:1,agencyCode:agency,actor:'local-source',evidence:'A:H: no mandatory supplemental facts',assignments:[],destinations:[],attributedCards:[]};
@@ -53,6 +118,11 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
   const s=result.snapshot;
   s.hourlyPerformance=historicalArrivalAnnotations(s.hourlyPerformance,result.engine.raw.base.qualified,period);
   s.kpiDictionaryVersion=KPI_DICTIONARY_VERSION;
+  s.validation.operationalProfile = { id: profile.configurationId, status: profileStatus };
+  if (profileStatus === "unverified") {
+    s.validation.warnings.push("Profil métier non documenté pour cette agence : les résultats sont provisoires et leur qualification doit être validée.");
+  }
+  s.candidate.calculationSourceDigest = sourceDigest;
   const segments=[...Map.groupBy(result.engine.rows,r=>r.agencySegment)].sort((a,b)=>b[1].length-a[1].length);
   s.validation.agencySegmentHint=segments[0]?.[0]??null;
   const cards=calculatedCards(result.engine,{temperatureAvailable:profile.sourceProfile==='temperature-h-v1',referenceWindow:profile.loadingReferenceWindow,operationalDayStart:profile.operationalDayStart,agencyCode:agency,temperatureCellTypes});
@@ -88,7 +158,13 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
    const seconds=Math.round((last-first)*86400/positions.length);return {travelCode,agency:positions[0].agencySegment||'Non renseignée',positions:positions.length,time:new Date(Date.UTC(1899,11,30)+Math.round(first*86400)*1000).toISOString().slice(11,19),timePerPosition:`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`};}).sort((a,b)=>b.positions-a.positions||a.travelCode.localeCompare(b.travelCode,'fr')).slice(0,14);
   s.duelQuality={won:s.summary.duelWon,lost:s.summary.duelTotal-s.summary.duelWon,wonPercent:s.summary.duelRate,lostPercent:s.summary.duelRate===null?null:Math.round((100-s.summary.duelRate)*10)/10,lostDuels};
   const snapshot=normalizeSnapshotContract(s);
-  cache.set(key,structuredClone(snapshot));while(cache.size>8)cache.delete(cache.keys().next().value);
+  const cachedSnapshot = structuredClone(snapshot);
+  cache.set(key, cachedSnapshot);
+  // An import without a requested period can also serve a later request for
+  // its resolved period. Both keys refer to the same immutable cache value.
+  const resolvedKey = snapshotCacheKey(sourceDigest, sourceName, agency, { ...params, start: period.start, end: period.end });
+  if (resolvedKey !== key) cache.set(resolvedKey, cachedSnapshot);
+  while (cache.size > 8) cache.delete(cache.keys().next().value);
   return {ok:true,snapshot};
  }catch(error){return {ok:false,error:{title:'FICHIER NON IMPORTÉ',message:error.message,action:'Vérifie les colonnes brutes Données!A:H.'}};}
 }
