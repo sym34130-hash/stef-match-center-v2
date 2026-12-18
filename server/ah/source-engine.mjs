@@ -1,4 +1,6 @@
 import * as XLSX from "xlsx";
+import {operationalWorkbook} from "./workbook-source.mjs";
+import {boundedMemo,measurePhase} from "./performance.mjs";
 
 // Research-only. The reader accesses Données!A:H (or A:G for the explicit old
 // profile). No calculation reads pivot caches, I:U, other sheets or API state.
@@ -18,12 +20,12 @@ const parisWall = date => {
   const p = Object.fromEntries(paris.formatToParts(date).map(part => [part.type, part.value]));
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
 };
-const wallStatus = serial => {
+const wallStatus = boundedMemo(serial => {
   const wall = Math.round(Date.UTC(1899, 11, 30) + serial * 86400000);
   const target = new Date(wall).toISOString().slice(0, 19);
   const matches = [3600000, 7200000].filter(offset => parisWall(new Date(wall - offset)) === target);
   return matches.length === 1 ? "valid" : matches.length === 2 ? "ambiguous" : "nonexistent";
-};
+});
 const clockMinute = serial => Math.floor(Math.round((serial % 1) * 86400) / 60);
 const firstMinute = serial => clockMinute(serial) / 1440;
 const parseClock = input => {
@@ -83,10 +85,7 @@ export function parseConfiguredAh(buffer, config) {
   validateBusinessConfig(config);
   // Read only sheet names first, then the operational sheet. Auxiliary sheets
   // are not inputs and must not inflate the pilot server's working memory.
-  const index = XLSX.read(buffer, { type: "buffer", bookSheets: true });
-  const name = index.SheetNames.find(sheet => normalize(sheet) === "donnees");
-  if (!name) throw new Error("Données absent");
-  const book = XLSX.read(buffer, { type: "buffer", cellDates: false, cellFormula: false, sheets: name });
+  const {book, name} = operationalWorkbook(buffer);
   const sheet = book.Sheets[name];
   const readRow = row => Array.from({ length: 8 }, (_, c) => sheet[XLSX.utils.encode_cell({ r: row, c })]?.v ?? "");
   // An explicitly declared legacy profile has seven operational columns;
@@ -113,11 +112,11 @@ export function parseConfiguredAh(buffer, config) {
   return { rows, invalid, sourceRows: rows.length + invalid.length };
 }
 
-export function buildConfiguredAh(buffer, config, { loadingTargetSeconds, globalExcludedTravelCodes = [],
+function buildConfiguredAhInternal(buffer, config, { loadingTargetSeconds, globalExcludedTravelCodes = [],
   loadingExcludedTravelCodes = [] } = {}) {
   validateBusinessConfig(config);
   requirePositiveInteger(loadingTargetSeconds, "loadingTargetSeconds");
-  const { rows, invalid, sourceRows } = parseConfiguredAh(buffer, config);
+  const { rows, invalid, sourceRows } = measurePhase('parse-validate-AH',()=>parseConfiguredAh(buffer, config));
   // A repeated code on a later operational day is a different trip. The day
   // boundary comes from the approved configuration, never from a pivot result.
   const dayStart = parseClock(config.operationalDayStart) / 1440;
@@ -207,3 +206,5 @@ export function buildConfiguredAh(buffer, config, { loadingTargetSeconds, global
       loadingPercent: null, score: null, yellowCards: null },
   };
 }
+
+export function buildConfiguredAh(...args) {return measurePhase('qualify-and-loading',()=>buildConfiguredAhInternal(...args));}

@@ -16,6 +16,7 @@ export async function recoverImports(data){
  await fs.mkdir(data,{recursive:true});for(const item of await fs.readdir(data,{withFileTypes:true}))if(item.isDirectory())await recoverImport(path.join(data,item.name));
 }
 export async function commitImport(dir,originalName,buffer,snapshot){
+ const serializeStart=performance.now(),serialized=JSON.stringify(snapshot,null,2),serializationMs=performance.now()-serializeStart,storageStart=performance.now();
  await fs.mkdir(path.join(dir,'uploads'),{recursive:true});await recoverImport(dir);
  const journal={};
  for(const name of ['latest.xlsx','latest.json']){const p=path.join(dir,name);journal[name]=await exists(p);if(journal[name])await atomic(path.join(dir,'.v2-before-'+name),await fs.readFile(p));}
@@ -24,8 +25,9 @@ export async function commitImport(dir,originalName,buffer,snapshot){
   const safe=originalName.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-100);
   await atomic(path.join(dir,'uploads',randomUUID()+'-'+safe),buffer);
   await atomic(path.join(dir,'latest.xlsx'),buffer);
-  await atomic(path.join(dir,'latest.json'),JSON.stringify(snapshot,null,2));
+  await atomic(path.join(dir,'latest.json'),serialized);
   await fs.rm(pending,{force:true});
+  if(process.env.STEF_PERFORMANCE_PROFILE==='1')console.log('V2_STORAGE_PROFILE '+JSON.stringify({serializationMs,storageMs:performance.now()-storageStart,bytes:Buffer.byteLength(serialized)}));
   for(const name of ['latest.xlsx','latest.json'])await fs.rm(path.join(dir,'.v2-before-'+name),{force:true});
  }catch(error){await recoverImport(dir);throw error;}
 }

@@ -1,3 +1,4 @@
+import {boundedMemo} from './performance.mjs';
 // No storage and no historical snapshot input. This object stays local.
 import { buildCandidateSnapshot } from './snapshot-builder.mjs';
 import { validateLot9Contract } from './business-contract.mjs';
@@ -15,11 +16,12 @@ const status=(a,b)=>a===null?'À COMPLÉTER':a>b?'MAÎTRISÉ':a===b?'À SURVEILL
 const duration=s=>{const whole=Math.round(s);return `${String(Math.floor(whole/60)).padStart(2,'0')}:${String(whole%60).padStart(2,'0')}`;};
 const localClock=serial=>{const s=Math.round(serial%1*86400);return `${String(Math.floor(s/3600)%24).padStart(2,'0')}:${String(Math.floor(s/60)%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;};
 const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-export function candidateInstant(serial){
+const cachedcandidateInstant = boundedMemo(serial => {
  const wall=Math.round(Date.UTC(1899,11,30)+serial*86400000),text=new Date(wall).toISOString().slice(0,19).replace('T',' ');
  const found=[3600000,7200000].map(offset=>new Date(wall-offset)).filter(d=>formatter.format(d)===text);
  if(found.length!==1)throw new Error('Ambiguous/nonexistent Paris source timestamp');return found[0];
-}
+});
+export function candidateInstant(serial) { return new Date(cachedcandidateInstant(serial)); }
 function manualCopy(state,config){
  if(state===null)return null;
  if(state.agencyCode!==config.agencyCode||state.matchDate!==config.referenceDate||!Number.isInteger(state.revision)||state.revision<1)

@@ -16,7 +16,9 @@ export function buildLot10Engine(buffer, config, targets, policy = {}) {
     : [...counts].filter(([, rows]) => rows.length < policy.minimumTravelRows).map(([code]) => code);
   const excluded = [...new Set([...(policy.manualExcludedTravelCodes ?? []), ...automatic,
     ...(targets.globalExcludedTravelCodes ?? [])])];
-  const base = buildConfiguredAh(buffer, config, { ...targets, globalExcludedTravelCodes: excluded });
+  const originalExclusions=new Set(targets.globalExcludedTravelCodes??[]);
+  const base = excluded.every(code=>originalExclusions.has(code)) ? initial
+    : buildConfiguredAh(buffer, config, { ...targets, globalExcludedTravelCodes: excluded });
   const exclusions = new Set(excluded);
   base.qualified = base.qualified.map(r => exclusions.has(r.travelCode)
     ? { ...r, retained: false, reason: 'travel-exclusion' } : r);

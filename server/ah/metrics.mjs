@@ -1,3 +1,4 @@
+import {measurePhase} from './performance.mjs';
 import { buildConfiguredAh } from "./source-engine.mjs";
 
 const percent = (won, total) => total ? Math.round(won / total * 1000) / 10 : null;
@@ -35,7 +36,7 @@ export function buildLot5Candidates(buffer, config, {
 }
 
 // Experimental seam: reuse the same formulas with an explicitly qualified base.
-export function buildCandidatesFromConfiguredBase(base, config, {
+function buildCandidatesFromConfiguredBaseInternal(base, config, {
   unloadingTargetSeconds, zonageMinutes, globalExcludedTravelCodes = [], receptionExcludedTravelCodes = [],
   clientExclusionState = "unknown",
   qualifiedPopulationOnly = false,
@@ -144,3 +145,5 @@ export function buildCandidatesFromConfiguredBase(base, config, {
     official: { passRate: null, loadingPercent: null, unloadingPercent: null, possessionPercent: null,
       score: null } };
 }
+
+export function buildCandidatesFromConfiguredBase(...args) {return measurePhase('KPI-core',()=>buildCandidatesFromConfiguredBaseInternal(...args));}

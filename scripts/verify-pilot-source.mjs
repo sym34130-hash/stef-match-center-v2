@@ -16,7 +16,9 @@ for(const name of new Set(files)){
 }
 assert.deepEqual(problems,[]);
 const entry=fs.readFileSync('server/index.mjs','utf8');
-assert.match(entry,/from "\.\/ah-engine\.mjs"/);
+assert.match(entry,/from "\.\/calculation-service\.mjs"/);
+assert.doesNotMatch(entry,/from "\.\/ah-engine\.mjs"/);
+assert.match(fs.readFileSync('server/calculation-worker.mjs','utf8'),/from '\.\/ah-engine\.mjs'/);
 assert.doesNotMatch(entry,/from "\.\/lot12-engine-bridge\.mjs"|prepareLocalCopy/);
 assert.equal(fs.existsSync('server/agencies.json'),false);
 assert.equal(fs.existsSync('public/excel-donnees-original.png'),false);

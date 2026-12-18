@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
+import {operationalWorkbook} from './workbook-source.mjs';
+import {measurePhase} from './performance.mjs';
 import {buildLot11Snapshot} from './snapshot-contract.mjs';
 import {calculatedCards}from './yellow-cards.mjs';
 import {applyHistoricalReception}from './reception.mjs';
@@ -16,7 +18,7 @@ const iso=d=>new Date(Date.UTC(1899,11,30)+d*86400000).toISOString().slice(0,10)
 const minute=s=>Math.floor(Math.round(s%1*86400)/60);
 const textMinute=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
 function identify(buffer,agency,periodInput){
- const book=XLSX.read(buffer,{type:'buffer',sheets:'Données',cellFormula:false});
+ const {book}=operationalWorkbook(buffer);
  const sheet=book.Sheets['Données'];if(!sheet)throw new Error('Onglet Données absent.');
  const values=XLSX.utils.sheet_to_json(sheet,{header:1,range:'A1:H'+(XLSX.utils.decode_range(sheet['!ref']??'A1').e.r+1),defval:''});
  const temperature=norm(values[0]?.[7]).includes('temperature');
@@ -42,12 +44,12 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
  try{
   const key=crypto.createHash('sha256').update(buffer).update(JSON.stringify([sourceName,agency,params])).digest('hex');
   if(cache.has(key)){const snapshot=structuredClone(cache.get(key));snapshot.importedAt=new Date().toISOString();return {ok:true,snapshot};}
-  const {profile,policy,period,temperatureCellTypes}=identify(buffer,agency,params),criteria=normalizePerformanceCriteria(params.criteria);
+  const {profile,policy,period,temperatureCellTypes}=measurePhase('identify-profile',()=>identify(buffer,agency,params)),criteria=normalizePerformanceCriteria(params.criteria);
   const contract={version:1,revision:1,actor:'local-continuity-policy-v1',evidence:'Existing Excel qualification profiles; local comparison, no daily user approval',effectiveFrom:'2000-01-01',effectiveTo:'2099-12-31',config:profile,
    targets:{zonageMinutes:criteria.zonageMinutes,loadingTargetSeconds:criteria.loadingSeconds,unloadingTargetSeconds:criteria.unloadingSeconds},dzValidation:{status:'unknown'},clientExclusions:{state:'unknown'},recommendations:{passes:'seconds-inclusive-minute',possession:'historical-statistic'}};
   const refs={version:1,revision:1,agencyCode:agency,actor:'local-source',evidence:'A:H: no mandatory supplemental facts',assignments:[],destinations:[],attributedCards:[]};
   const exclusions={globalExcludedTravelCodes:params.excludedTravelCodes??[],loadingExcludedTravelCodes:(params.loadingExclusions??[]).map(x=>typeof x==='string'?x:x.code),receptionExcludedTravelCodes:(params.receptionExclusions?.travels??[]).map(x=>x.code)};
-  const result=buildLot11Snapshot(buffer,contract,refs,{metadata:{sourceName,importedAt:new Date().toISOString()},policy,exclusions,dailyIndicators:params.dailyIndicators??null,leagueTarget:criteria.scoreTargetPercent,historicalContinuity:true});
+  const result=measurePhase('snapshot-pipeline',()=>buildLot11Snapshot(buffer,contract,refs,{metadata:{sourceName,importedAt:new Date().toISOString()},policy,exclusions,dailyIndicators:params.dailyIndicators??null,leagueTarget:criteria.scoreTargetPercent,historicalContinuity:true}));
   const s=result.snapshot;
   s.hourlyPerformance=historicalArrivalAnnotations(s.hourlyPerformance,result.engine.raw.base.qualified,period);
   s.kpiDictionaryVersion=KPI_DICTIONARY_VERSION;

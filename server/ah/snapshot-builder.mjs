@@ -1,3 +1,5 @@
+import {measurePhase} from './performance.mjs';
+import {boundedMemo} from './performance.mjs';
 import { candidatePlayers, candidateCompositionPeriods } from './players.mjs';
 import { buildLot10Engine } from './operational-engine.mjs';
 import { buildLot9Analysis } from './business-contract.mjs';
@@ -7,13 +9,14 @@ import { evaluateScoreRules } from '../score-rules.mjs';
 const minutes = s => Number(s.slice(0,2))*60+Number(s.slice(3));
 const paris = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 // Parser already rejects ambiguous/nonexistent wall times. No host timezone.
-function instant(serial) {
+const cachedinstant = boundedMemo(serial => {
   const wall = Math.round(Date.UTC(1899,11,30)+serial*86400000);
   const target = new Date(wall).toISOString().slice(0,19).replace('T',' ');
   const dates = [3600000,7200000].map(offset=>new Date(wall-offset)).filter(d=>paris.format(d)===target);
   if(dates.length!==1)throw new Error('Ambiguous/nonexistent source time');return dates[0];
-}
-export function buildCandidateSnapshot(buffer, contract, references, { policy = {}, exclusions = {}, dailyIndicators = null, scoreRules, leagueTarget = 50, historicalContinuity = false } = {}) {
+});
+function instant(serial) { return new Date(cachedinstant(serial)); }
+function buildCandidateSnapshotInternal(buffer, contract, references, { policy = {}, exclusions = {}, dailyIndicators = null, scoreRules, leagueTarget = 50, historicalContinuity = false } = {}) {
   validateReferenceData(references, contract.config.agencyCode);
   const engine = buildLot10Engine(buffer, contract.config, { ...contract.targets, ...exclusions, qualifiedPopulationOnly: historicalContinuity }, policy);
   // The local continuity path reuses its calculated base instead of parsing
@@ -71,3 +74,5 @@ export function buildCandidateSnapshot(buffer, contract, references, { policy = 
   if(scoreRules)snapshot.operationalScore={...evaluateScoreRules(snapshot,scoreRules,leagueTarget),indicators};
   return {snapshot,engine,availability:gate.metrics};
 }
+
+export function buildCandidateSnapshot(...args) {return measurePhase('snapshot-base',()=>buildCandidateSnapshotInternal(...args));}

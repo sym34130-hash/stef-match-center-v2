@@ -1,6 +1,8 @@
+import {importAdmission} from './import-admission.mjs';
+import './runtime-measurements.mjs';
 import {parsePilotAgencies} from "./pilot-config.mjs";
 import {commitImport,recoverImports} from "./import-storage.mjs";
-import {refreshYellowCards} from "./ah-engine.mjs";
+import {refreshYellowCards,buildSnapshotFromWorkbook,buildCompositionViewFromWorkbook,renderMatchPdf} from "./calculation-service.mjs";
 import express from "express";
 import multer from "multer";
 import path from "node:path";
@@ -8,7 +10,7 @@ import fs from "node:fs/promises";
 import { randomUUID, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { buildCompositionViewFromWorkbook, buildSnapshotFromWorkbook, isTimeRangeWithin, KPI_DICTIONARY_VERSION, normalizePerformanceCriteria, normalizeSnapshotContract, normalizeTimeRange } from "./ah-engine.mjs";
+import { isTimeRangeWithin, KPI_DICTIONARY_VERSION, normalizePerformanceCriteria, normalizeSnapshotContract, normalizeTimeRange } from "./match-engine.mjs";
 import { parse106jPdf } from "./pdf-106j.mjs";
 import { pdfAssociation, canUsePdfIndicators } from "./source-provenance.mjs";
 import { operationalAnalysisNeedsRefresh } from "./operational-analysis.mjs";
@@ -17,7 +19,6 @@ import { isValidCalendarDate } from "./calendar-date.mjs";
 import { calculateAccidentFreeDays } from "./accident-free-days.mjs";
 import { MatchExportError, matchExportLeague, matchExportModel } from "./match-export-model.mjs";
 import { SCORE_RULES_VERSION, SCORE_KPI_CATALOG, ScoreRulesError, assertScoreLeagueId, defaultScoreRules, normalizeScoreRules, evaluateScoreRules } from "./score-rules.mjs";
-import { renderMatchPdf } from "./match-export-pdf.mjs";
 import { defaultPdfProfile, normalizePdfProfile } from "./match-pdf-profile.mjs";
 import { RECEPTION_EXCLUSION_VERSION, normalizeReceptionCode, normalizeReceptionExclusions, receptionClientKey } from "./reception-exclusions.mjs";
 import { authAttemptKey, boundedAuthText, createAuthAttemptLimiter, MAX_AGENCY_CODE_LENGTH, MAX_ACCESS_CODE_LENGTH } from "./auth-attempts.mjs";
@@ -117,6 +118,7 @@ app.get("/api/agencies/:agencyCode/safety", requireAgency, async (req, res) => {
     res.set("Cache-Control", "no-store, max-age=0").json({ ...state,
       editable: Boolean(req.agency.canImport) && safetyWritesEnabled });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     respondInternalError(res, `safety:read:${req.agency.code}`, error);
   }
 });
@@ -178,6 +180,7 @@ app.put("/api/agencies/:agencyCode/safety", requireAgency, async (req, res) => {
       res.json({ message: "DATE DU DERNIER ACCIDENT ENREGISTRÉE", ...await readSafetyState(req.agency.code), editable: true });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     respondInternalError(res, `safety:write:${req.agency.code}`, error);
   }
 });
@@ -187,6 +190,7 @@ app.get("/api/agencies/:agencyCode/league-configs", requireAgency, async (req, r
     const state = await withAgencyLock(req.agency.code, () => readLeagueConfigState(req.agency.code));
     res.set("Cache-Control", "no-store, max-age=0").json(state);
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     respondInternalError(res, `league-configs:${req.agency.code}`, error);
   }
 });
@@ -308,6 +312,7 @@ app.get("/api/agencies/:agencyCode/sync-state", requireAgency, async (req, res) 
       snapshotRevision, leagueConfigRevision, causerieRevision, scoreRulesRevision,
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     respondInternalError(res, `sync-state:${req.agency.code}`, error);
   }
 });
@@ -335,6 +340,7 @@ app.put("/api/agencies/:agencyCode/league-configs", requireAgency, async (req, r
       res.json({ message: "PARAMÈTRES DES LIGUES ACTUALISÉS", ...await readLeagueConfigState(req.agency.code) });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     res.status(400).json({ title: "PARAMÈTRES INVALIDES", message: error instanceof Error ? error.message : "Les paramètres n'ont pas pu être enregistrés." });
   }
 });
@@ -362,6 +368,7 @@ app.get("/api/agencies/:agencyCode/export/profile", requireAgency, async (req, r
     const state = await withAgencyLock(req.agency.code, () => readPdfProfileState(req.agency.code));
     res.set("Cache-Control", "no-store, max-age=0").json(state);
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     respondInternalError(res, `export:profile:get:${req.agency.code}`, error);
   }
 });
@@ -375,6 +382,7 @@ app.put("/api/agencies/:agencyCode/export/profile", requireAgency, async (req, r
   try {
     profile = normalizePdfProfile(req.body?.profile, { strict: true });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     res.status(400).json({ message: error instanceof Error ? error.message : "Profil PDF invalide." });
     return;
   }
@@ -409,6 +417,7 @@ app.put("/api/agencies/:agencyCode/export/profile", requireAgency, async (req, r
     });
     res.set("Cache-Control", "no-store, max-age=0").json(state);
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     if (error instanceof MatchExportError) res.status(error.status).json({ message: error.message });
     else respondInternalError(res, `export:profile:put:${req.agency.code}`, error);
   }
@@ -498,7 +507,7 @@ app.get("/api/agencies/:agencyCode/export/match.pdf", requireAgency, async (req,
         },
       };
     });
-    const pdf = renderMatchPdf(model);
+    const pdf = await renderMatchPdf(model);
     res.set({
       "Content-Type": "application/pdf",
       "Content-Disposition": `attachment; filename="STEF_MATCH_${model.agency.code}_${model.match.date}_${model.league.id}.pdf"`,
@@ -507,6 +516,7 @@ app.get("/api/agencies/:agencyCode/export/match.pdf", requireAgency, async (req,
     });
     res.status(200).end(pdf);
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     if (error instanceof MatchExportError) {
       res.status(error.status).json({ title: "EXPORT MATCH NON DISPONIBLE", message: error.message });
     } else {
@@ -542,6 +552,7 @@ app.post("/api/agencies/:agencyCode/time-range", requireAgency, async (req, res)
   try {
     period = normalizeTimeRange(req.body?.start, req.body?.end);
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     res.status(400).json({
       title: "PLAGE HORAIRE INVALIDE",
       message: error instanceof Error ? error.message : "Saisis deux heures au format 00:00 ou 00:30.",
@@ -561,7 +572,7 @@ app.post("/api/agencies/:agencyCode/time-range", requireAgency, async (req, res)
       const excludedTravelCodes = await readExcludedTravelCodesForSnapshot(req.agency.code, currentSnapshot, period);
       const receptionExclusions = await readReceptionExclusionsForSnapshot(req.agency.code, currentSnapshot, period);
       const loadingExclusions = await readLoadingExclusionsForSnapshot(req.agency.code, currentSnapshot, period);
-      const result = buildSnapshotFromWorkbook(
+      const result = await buildSnapshotFromWorkbook(
         buffer,
         currentSnapshot?.sourceName ?? "match.xlsx",
         req.agency.code,
@@ -580,7 +591,7 @@ app.post("/api/agencies/:agencyCode/time-range", requireAgency, async (req, res)
         return;
       }
       if (result.snapshot.dailyIndicators && !canUsePdfIndicators(pdfAssociation(result.snapshot.dailyIndicators, result.snapshot))) {
-        const withoutPdf = buildSnapshotFromWorkbook(buffer, currentSnapshot?.sourceName ?? "match.xlsx", req.agency.code,
+        const withoutPdf = await buildSnapshotFromWorkbook(buffer, currentSnapshot?.sourceName ?? "match.xlsx", req.agency.code,
           { ...period, criteria, dailyIndicators: null, excludedTravelCodes, receptionExclusions, loadingExclusions });
         if (!withoutPdf.ok) { res.status(400).json(withoutPdf.error); return; }
         result.snapshot = withoutPdf.snapshot;
@@ -591,6 +602,7 @@ app.post("/api/agencies/:agencyCode/time-range", requireAgency, async (req, res)
       res.json({ message: "PLAGE HORAIRE ACTUALISÉE", snapshot: result.snapshot });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     if (!isMissingSourceError(error)) {
       respondInternalError(res, `time-range:${req.agency.code}`, error);
       return;
@@ -660,7 +672,7 @@ app.post("/api/agencies/:agencyCode/travel-exclusions", requireAgency, async (re
 
       const workbook = await readWorkbookForBuild(agencyDir);
       const period = normalizeTimeRange(currentSnapshot.match.periodStart, currentSnapshot.match.periodEnd);
-      const result = buildSnapshotFromWorkbook(
+      const result = await buildSnapshotFromWorkbook(
         workbook,
         currentSnapshot.sourceName || "match.xlsx",
         req.agency.code,
@@ -678,7 +690,7 @@ app.post("/api/agencies/:agencyCode/travel-exclusions", requireAgency, async (re
         return;
       }
       if (result.snapshot.dailyIndicators && !canUsePdfIndicators(pdfAssociation(result.snapshot.dailyIndicators, result.snapshot))) {
-        const withoutPdf = buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code,
+        const withoutPdf = await buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code,
           { ...period, criteria: currentSnapshot.performanceCriteria, dailyIndicators: null, excludedTravelCodes: nextExcluded, receptionExclusions, loadingExclusions });
         if (!withoutPdf.ok) { res.status(400).json(withoutPdf.error); return; }
         result.snapshot = withoutPdf.snapshot;
@@ -693,6 +705,7 @@ app.post("/api/agencies/:agencyCode/travel-exclusions", requireAgency, async (re
       });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     if (!isMissingSourceError(error)) {
       respondInternalError(res, `travel-exclusions:${req.agency.code}`, error);
       return;
@@ -750,10 +763,10 @@ app.post("/api/agencies/:agencyCode/loading-exclusions", requireAgency, async (r
         ...period, criteria: currentSnapshot.performanceCriteria, dailyIndicators: currentSnapshot.dailyIndicators ?? null,
         excludedTravelCodes, receptionExclusions, loadingExclusions: next,
       };
-      let result = buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code, params);
+      let result = await buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code, params);
       if (!result.ok) { res.status(400).json(result.error); return; }
       if (result.snapshot.dailyIndicators && !canUsePdfIndicators(pdfAssociation(result.snapshot.dailyIndicators, result.snapshot))) {
-        result = buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code, { ...params, dailyIndicators: null });
+        result = await buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code, { ...params, dailyIndicators: null });
         if (!result.ok) { res.status(400).json(result.error); return; }
       }
       result.snapshot.agency.name = req.agency.name;
@@ -767,6 +780,7 @@ app.post("/api/agencies/:agencyCode/loading-exclusions", requireAgency, async (r
       res.json({ message: excluded ? `Voyage ${code} exclu des KPI CHG.` : `Voyage ${code} réintégré aux KPI CHG.`, snapshot: result.snapshot });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     if (!isMissingSourceError(error)) {
       respondInternalError(res, `loading-exclusions:${req.agency.code}`, error);
       return;
@@ -843,14 +857,14 @@ app.post("/api/agencies/:agencyCode/reception-exclusions", requireAgency, async 
       const period = normalizeTimeRange(currentSnapshot.match.periodStart, currentSnapshot.match.periodEnd);
       const excludedTravelCodes = await readExcludedTravelCodesForSnapshot(req.agency.code, currentSnapshot);
       const loadingExclusions = await readLoadingExclusionsForSnapshot(req.agency.code, currentSnapshot);
-      const result = buildSnapshotFromWorkbook(
+      const result = await buildSnapshotFromWorkbook(
         workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code,
         { ...period, criteria: currentSnapshot.performanceCriteria, dailyIndicators: currentSnapshot.dailyIndicators ?? null,
           excludedTravelCodes, receptionExclusions: nextFilters, loadingExclusions },
       );
       if (!result.ok) { res.status(400).json(result.error); return; }
       if (result.snapshot.dailyIndicators && !canUsePdfIndicators(pdfAssociation(result.snapshot.dailyIndicators, result.snapshot))) {
-        const withoutPdf = buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code,
+        const withoutPdf = await buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code,
           { ...period, criteria: currentSnapshot.performanceCriteria, dailyIndicators: null,
             excludedTravelCodes, receptionExclusions: nextFilters, loadingExclusions });
         if (!withoutPdf.ok) { res.status(400).json(withoutPdf.error); return; }
@@ -873,6 +887,7 @@ app.post("/api/agencies/:agencyCode/reception-exclusions", requireAgency, async 
       });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     if (!isMissingSourceError(error)) {
       respondInternalError(res, `reception-exclusions:${req.agency.code}`, error);
       return;
@@ -886,6 +901,7 @@ app.post("/api/agencies/:agencyCode/composition-range", requireAgency, async (re
   try {
     period = normalizeTimeRange(req.body?.start, req.body?.end);
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     res.status(400).json({
       title: "PLAGE DE COMPOSITION INVALIDE",
       message: error instanceof Error ? error.message : "Saisis deux heures au format 00:00 ou 00:30.",
@@ -962,6 +978,7 @@ app.post("/api/agencies/:agencyCode/composition-range", requireAgency, async (re
       });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     if (!isMissingSourceError(error)) {
       respondInternalError(res, `composition-range:${req.agency.code}`, error);
       return;
@@ -1025,7 +1042,8 @@ app.post("/api/agencies/:agencyCode/causerie", requireAgency, async (req, res) =
   });
 });
 
-app.post("/api/agencies/:agencyCode/import", requireAgency, upload.single("file"), async (req, res) => {
+app.post("/api/agencies/:agencyCode/import", requireAgency, importAdmission(upload.single("file")), async (req, res) => {
+  try {
   if (!req.agency.canImport) {
     res.status(403).json({
       title: "IMPORT NON AUTORISÉ",
@@ -1073,7 +1091,7 @@ app.post("/api/agencies/:agencyCode/import", requireAgency, upload.single("file"
         const excludedTravelCodes = await readExcludedTravelCodesForSnapshot(req.agency.code, currentSnapshot, period);
         const receptionExclusions = await readReceptionExclusionsForSnapshot(req.agency.code, currentSnapshot, period);
       const loadingExclusions = await readLoadingExclusionsForSnapshot(req.agency.code, currentSnapshot, period);
-        const result = buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code, { ...period, criteria: currentSnapshot.performanceCriteria, dailyIndicators, excludedTravelCodes, receptionExclusions, loadingExclusions });
+        const result = await buildSnapshotFromWorkbook(workbook, currentSnapshot.sourceName || "match.xlsx", req.agency.code, { ...period, criteria: currentSnapshot.performanceCriteria, dailyIndicators, excludedTravelCodes, receptionExclusions, loadingExclusions });
         if (!result.ok) {
           res.status(400).json(result.error);
           return;
@@ -1086,7 +1104,7 @@ app.post("/api/agencies/:agencyCode/import", requireAgency, upload.single("file"
         return;
       }
 
-      const initialResult = buildSnapshotFromWorkbook(req.file.buffer, req.file.originalname, req.agency.code);
+      const initialResult = await buildSnapshotFromWorkbook(req.file.buffer, req.file.originalname, req.agency.code);
       if (!initialResult.ok) { res.status(400).json(initialResult.error); return; }
       const agencyHint = initialResult.snapshot.validation?.agencySegmentHint ?? initialResult.snapshot.agency.detectedCode;
       // Segments are an untrusted origin hint. Known foreign agency codes require
@@ -1114,7 +1132,7 @@ app.post("/api/agencies/:agencyCode/import", requireAgency, upload.single("file"
       const association = lastPdf ? pdfAssociation(lastPdf, initialResult.snapshot) : null;
       const dailyIndicators = canUsePdfIndicators(association) ? lastPdf : null;
       const result = dailyIndicators
-        ? buildSnapshotFromWorkbook(req.file.buffer, req.file.originalname, req.agency.code, { dailyIndicators })
+        ? await buildSnapshotFromWorkbook(req.file.buffer, req.file.originalname, req.agency.code, { dailyIndicators })
         : initialResult;
       if (!result.ok) {
         res.status(400).json(result.error);
@@ -1126,7 +1144,7 @@ app.post("/api/agencies/:agencyCode/import", requireAgency, upload.single("file"
       const receptionExclusions = await readReceptionExclusionsForSnapshot(req.agency.code, result.snapshot);
       const loadingExclusions = await readLoadingExclusionsForSnapshot(req.agency.code, result.snapshot);
       const scopedResult = excludedTravelCodes.length > 0 || receptionExclusions.travels.length > 0 || receptionExclusions.clients.length > 0 || loadingExclusions.length > 0
-        ? buildSnapshotFromWorkbook(req.file.buffer, req.file.originalname, req.agency.code, {
+        ? await buildSnapshotFromWorkbook(req.file.buffer, req.file.originalname, req.agency.code, {
             start: result.snapshot.match.periodStart,
             end: result.snapshot.match.periodEnd,
             criteria: result.snapshot.performanceCriteria,
@@ -1150,12 +1168,14 @@ app.post("/api/agencies/:agencyCode/import", requireAgency, upload.single("file"
       });
     });
   } catch (error) {
+    if(error?.code === "CALCULATION_UNAVAILABLE") { res.status(503).json({title:"CALCUL EN ATTENTE",message:error.message}); return; }
     res.status(400).json({
       title: "FICHIER NON IMPORTÉ",
       message: error instanceof Error ? error.message : "Le fichier n'a pas pu être lu ou contrôlé.",
       action: "Vérifie le format du fichier et réessaie.",
     });
   }
+  } finally { req.releaseImport?.(); }
 });
 
 const distDir = path.join(rootDir, "dist");
@@ -1617,7 +1637,7 @@ async function readLatestSnapshot(agencyCode, requestedCriteria = null) {
         const pdfCandidate = (await readLatestPdfIndicators(agencyDir)) ?? snapshot.dailyIndicators ?? null;
         const dailyIndicators = pdfCandidate && canUsePdfIndicators(pdfAssociation(pdfCandidate, snapshot)) ? pdfCandidate : null;
         const period = normalizeTimeRange(snapshot.match?.periodStart, snapshot.match?.periodEnd);
-        const rebuilt = buildSnapshotFromWorkbook(
+        const rebuilt = await buildSnapshotFromWorkbook(
           workbook,
           snapshot.sourceName || "match.xlsx",
           agency?.code || agencyCode,
@@ -1645,7 +1665,7 @@ async function readLatestSnapshot(agencyCode, requestedCriteria = null) {
         const dailyIndicators = pdfCandidate && canUsePdfIndicators(pdfAssociation(pdfCandidate, snapshot)) ? pdfCandidate : null;
         const storedCriteria = normalizePerformanceCriteria(snapshot.performanceCriteria);
         const period = normalizeTimeRange(snapshot.match?.periodStart, snapshot.match?.periodEnd);
-        const rebuilt = buildSnapshotFromWorkbook(
+        const rebuilt = await buildSnapshotFromWorkbook(
           workbook,
           snapshot.sourceName || "match.xlsx",
           agency?.code || agencyCode,
@@ -1674,7 +1694,7 @@ async function readLatestSnapshot(agencyCode, requestedCriteria = null) {
       let workbook = null;
       try { workbook = await readWorkbookForBuild(agencyDir); }
       catch (error) { if (!isMissingSourceError(error)) throw error; }
-      snapshot = refreshYellowCards(snapshot, workbook, agencyCode, {
+      snapshot = await refreshYellowCards(snapshot, workbook, agencyCode, {
         excludedTravelCodes: persistedExcludedTravelCodes,
         receptionExclusions: persistedReceptionExclusions,
         loadingExclusions: persistedLoadingExclusions,

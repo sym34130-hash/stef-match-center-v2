@@ -47,6 +47,15 @@ jobs:
       - run: docker build --platform linux/amd64 -t stef-match-center-v2:validation .
       - run: docker image inspect --format '{{.Id}}' stef-match-center-v2:validation
       - run: pnpm test:docker
+      - name: Profile frozen reference and candidate under Free limits
+        run: |
+          git fetch --depth=1 origin 08962cc374804a5c4b118623a4004d81a54664fb
+          mkdir -p "$RUNNER_TEMP/reference-profile"
+          git archive 08962cc374804a5c4b118623a4004d81a54664fb | tar -x -C "$RUNNER_TEMP/reference-profile"
+          node scripts/prepare-profile-reference.mjs "$RUNNER_TEMP/reference-profile"
+          ln -s /app/node_modules "$RUNNER_TEMP/reference-profile/node_modules"
+          docker run --rm --memory=512m --memory-swap=512m --cpus=0.1 --mount "type=bind,source=$RUNNER_TEMP/reference-profile,target=/baseline,readonly" --mount "type=bind,source=$PWD/scripts,target=/app/scripts,readonly" --mount "type=bind,source=$PWD/tests,target=/app/tests,readonly" --entrypoint node stef-match-center-v2:validation scripts/profile-engine.mjs /baseline
+          docker run --rm --memory=512m --memory-swap=512m --cpus=0.1 --mount "type=bind,source=$PWD/scripts,target=/app/scripts,readonly" --mount "type=bind,source=$PWD/tests,target=/app/tests,readonly" --entrypoint node stef-match-center-v2:validation scripts/profile-engine.mjs
       # Independent resource ceilings, not paid hosting. No cache or artifact storage.
       - name: Benchmark Render Free - 512 MiB and 0.1 CPU - three runs
         id: free

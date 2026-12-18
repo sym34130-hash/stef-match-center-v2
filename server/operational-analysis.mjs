@@ -1,3 +1,4 @@
+import {boundedMemo} from './ah/performance.mjs';
 import { buildReceptionCohort } from "./reception-cohort.mjs";
 
 // Hourly reception shares the official reception cohort; other diagnostics remain descriptive.
@@ -9,7 +10,7 @@ const parisFormatter = new Intl.DateTimeFormat("sv-SE", {
 const compareCodes = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const ratio = (n, d) => d > 0 ? Math.round(n / d * 1000) / 10 : null;
 const text = value => String(value ?? "").trim();
-const parts = date => Object.fromEntries(parisFormatter.formatToParts(date).map(p => [p.type, p.value]));
+const parts = boundedMemo(date => Object.fromEntries(parisFormatter.formatToParts(date).map(p => [p.type, p.value])), date => date.getTime());
 const dateKey = p => `${p.year}-${p.month}-${p.day}`;
 const shiftDay = (day, offset) => new Date(Date.parse(`${day}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
 

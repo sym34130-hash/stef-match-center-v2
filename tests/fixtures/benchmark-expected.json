@@ -1,0 +1,50 @@
+{
+  "3000": {
+    "kpi": {
+      "passRate": 51.2,
+      "loadingPercent": 100,
+      "unloadingPercent": 66.2,
+      "possessionPercent": 66.2
+    },
+    "operations": 3000,
+    "sourceRows": 3000,
+    "positions": 2140,
+    "yellowCards": 43
+  },
+  "6000": {
+    "kpi": {
+      "passRate": 50,
+      "loadingPercent": 100,
+      "unloadingPercent": 66.7,
+      "possessionPercent": 66.7
+    },
+    "operations": 6000,
+    "sourceRows": 6000,
+    "positions": 4280,
+    "yellowCards": 85
+  },
+  "10000": {
+    "kpi": {
+      "passRate": 50.3,
+      "loadingPercent": 100,
+      "unloadingPercent": 66.5,
+      "possessionPercent": 66.5
+    },
+    "operations": 10000,
+    "sourceRows": 10000,
+    "positions": 7140,
+    "yellowCards": 143
+  },
+  "20000": {
+    "kpi": {
+      "passRate": 50,
+      "loadingPercent": 100,
+      "unloadingPercent": 66.7,
+      "possessionPercent": 66.7
+    },
+    "operations": 20000,
+    "sourceRows": 20000,
+    "positions": 14280,
+    "yellowCards": 285
+  }
+}
