@@ -11,6 +11,6 @@ export function operationalWorkbook(buffer) {
   const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
   const name = index.SheetNames.find(name => normalize(name) === 'donnees');
   if (!name) throw new Error('Données absent');
-  const book = measurePhase('excel-decode', () => XLSX.read(buffer, {type: 'buffer', cellDates: false, cellFormula: false, sheets: name}));
+  const book = measurePhase('excel-decode', () => XLSX.read(buffer, {type: 'buffer', dense: true, cellDates: false, cellFormula: false, cellText: false, cellHTML: false, sheets: name}));
   const source = {book, name}; workbooks.set(buffer, {digest,source}); return source;
 }

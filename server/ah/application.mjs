@@ -37,7 +37,7 @@ function identify(buffer,agency,periodInput){
  profile.referenceDate=iso(Math.floor(serial-textMinute(profile.operationalDayStart)/1440));
  profile.configurationId=`local-continuity-${agency.toLowerCase()}-${profile.sourceProfile}`;profile.dzPivotScope='retained-import';
  const policy=temperature&&agency==='058'&&profile.referenceDate==='2026-11-06'?{manualExcludedTravelCodes:['EMBA00','AQJOU3'],minimumTravelRows:8,evidence:'V4 exclusion policy transcribed in Lot10, effective reference 2026-11-06'}:{};
- const temperatureCellTypes=Object.fromEntries(values.slice(1).map((_,i)=>[i+2,sheet['H'+(i+2)]?.t]));
+ const temperatureCellTypes=Object.fromEntries(values.slice(1).map((_,i)=>[i+2,sheet['!data']?.[i+1]?.[7]?.t]));
  return {profile,policy,period,temperatureCellTypes};
 }
 export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){

@@ -1,3 +1,4 @@
+import {hasRecoveredPdfTargets} from './snapshot-refresh.mjs';
 import {importAdmission} from './import-admission.mjs';
 import './runtime-measurements.mjs';
 import {parsePilotAgencies} from "./pilot-config.mjs";
@@ -1605,11 +1606,14 @@ async function readLatestSnapshot(agencyCode, requestedCriteria = null) {
     const loadingScopeChanged = JSON.stringify(normalizeLoadingRules(snapshot.loadingScope?.excludedTravels)) !== JSON.stringify(persistedLoadingExclusions);
     const operationalScoreNeedsRefresh = operationalScoreContractNeedsRefresh(snapshot);
     const punctuality = snapshot.dailyIndicators?.punctuality;
-    const dailyIndicatorTargetsNeedRefresh = Boolean(
-      punctuality &&
-      Object.keys(punctuality).length > 0 &&
-      Object.keys(punctuality).some((key) => !Number.isFinite(snapshot.dailyIndicators?.punctualityTargets?.[key])),
-    );
+    // A genuinely absent PDF target cannot be recovered by rebuilding Excel.
+    // Rebuild only when the current PDF actually supplies a missing target.
+    const missingPdfTargets = Object.keys(punctuality ?? {}).filter(key =>
+      !Number.isFinite(snapshot.dailyIndicators?.punctualityTargets?.[key]));
+    const targetSource = missingPdfTargets.length ? await readLatestPdfIndicators(agencyDir) : null;
+    const dailyIndicatorTargetsNeedRefresh = Boolean(targetSource &&
+      canUsePdfIndicators(pdfAssociation(targetSource, snapshot)) &&
+      hasRecoveredPdfTargets(snapshot.dailyIndicators, targetSource));
     const analysisNeedsRefresh = operationalAnalysisNeedsRefresh(snapshot);
     const snapshotNeedsRefresh =
       snapshot.kpiDictionaryVersion !== KPI_DICTIONARY_VERSION ||
@@ -2090,7 +2094,7 @@ function isWorkbookFile(name) {
 }
 
 async function writeJsonAtomic(filePath, value) {
-  return writeFileAtomic(filePath, JSON.stringify(value, null, 2), "utf8");
+  return writeFileAtomic(filePath, JSON.stringify(value, null, path.basename(filePath) === "latest.json" ? 0 : 2), "utf8");
 }
 
 async function writeFileAtomic(filePath, data, encoding) {

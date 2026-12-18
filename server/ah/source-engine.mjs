@@ -87,7 +87,7 @@ export function parseConfiguredAh(buffer, config) {
   // are not inputs and must not inflate the pilot server's working memory.
   const {book, name} = operationalWorkbook(buffer);
   const sheet = book.Sheets[name];
-  const readRow = row => Array.from({ length: 8 }, (_, c) => sheet[XLSX.utils.encode_cell({ r: row, c })]?.v ?? "");
+  const readRow = row => Array.from({ length: 8 }, (_, c) => sheet["!data"]?.[row]?.[c]?.v ?? "");
   // An explicitly declared legacy profile has seven operational columns;
   // H was calculated Filtre opérateur and is never an input. Permit a true
   // A:G-only fixture without interpreting H as temperature.

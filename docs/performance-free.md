@@ -42,3 +42,16 @@ samples throughout imports, snapshot/PDF latency during an unrelated agency's
 import, CPU throttling, memory margin, restarts and OOM counters. Render wake-up,
 network latency and several days of continuous operation require a later pilot.
 No Render deployment is performed by this workflow.
+
+The CI matrix executes the same three 512 MiB campaigns and the 1/2 GiB
+diagnostics on independent standard free runners, in parallel. Each image ID
+and source commit is recorded; Docker builds may differ in metadata between
+runners. No case is removed and every benchmark must succeed.
+
+The source reader uses dense cells and never constructs unused display/HTML
+strings. The second reception adapter reuses the already computed zonage
+diagnostic on the same rows/period/criteria. French clock formatting is reused.
+Snapshot JSON is stored compactly, with identical parsed values; other manual
+documents retain their serialization. A missing PDF target triggers a rebuild
+only when reparsing the PDF actually recovers a numeric target. Unknown remains
+unknown; no target or KPI is invented.

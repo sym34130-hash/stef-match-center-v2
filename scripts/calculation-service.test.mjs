@@ -49,3 +49,14 @@ test('decoded workbook reuse never reuses data after an in-place byte change',as
  bytes.fill(0);
  assert.throws(()=>operationalWorkbook(bytes));
 });
+
+test('missing PDF targets do not request an impossible Excel recovery or invent zero',async()=>{
+ const {hasRecoveredPdfTargets}=await import('../server/snapshot-refresh.mjs');
+ const previous={punctuality:{arrivalPunctuality:81}};
+ assert.equal(hasRecoveredPdfTargets(previous,null),false);
+ assert.equal(hasRecoveredPdfTargets(previous,{punctuality:{arrivalPunctuality:81}}),false);
+ assert.equal(hasRecoveredPdfTargets(previous,{punctualityTargets:{arrivalPunctuality:null}}),false);
+ assert.equal(hasRecoveredPdfTargets(previous,{punctualityTargets:{arrivalPunctuality:97}}),true);
+ assert.equal(hasRecoveredPdfTargets({...previous,punctualityTargets:{arrivalPunctuality:97}},{punctualityTargets:{arrivalPunctuality:97}}),false);
+ assert.deepEqual(previous,{punctuality:{arrivalPunctuality:81}});
+});

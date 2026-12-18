@@ -18,7 +18,7 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 for(let repetition=1;repetition<=repetitions;repetition++){
   const writer=randomBytes(24).toString('hex'),reader=randomBytes(24).toString('hex'),other=randomBytes(24).toString('hex');
   const agencies=JSON.stringify([{code:'058',name:'Agence fictive A',accessCode:writer,canImport:true},{code:'058',name:'Agence fictive A',accessCode:reader,canImport:false},{code:'059',name:'Agence fictive B',accessCode:other,canImport:true}]);
-  const result={memoryMiB:memory,cpus,repetition,imageId,commit:process.env.GITHUB_SHA??null,stages:[],ephemeralStorage:true};let id,url;
+  const result={memoryMiB:memory,cpus,repetition:Number(process.env.V2_BENCHMARK_CAMPAIGN??repetition),imageId,commit:process.env.GITHUB_SHA??null,stages:[],ephemeralStorage:true};let id,url;
   const state=()=>JSON.parse(docker('inspect','--format','{{json .State}}',id));
   function resources(){
     const text=docker('exec',id,'sh','-c','for f in memory.current memory.peak memory.max memory.events cpu.stat; do echo "$f"; cat /sys/fs/cgroup/"$f"; done');

@@ -34,7 +34,16 @@ jobs:
       - run: pnpm test:ui:responsive
   container:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {memory: 512, campaign: 1}
+          - {memory: 512, campaign: 2}
+          - {memory: 512, campaign: 3}
+          - {memory: 1024, campaign: 1}
+          - {memory: 2048, campaign: 1}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -47,6 +56,7 @@ jobs:
       - run: docker build --platform linux/amd64 -t stef-match-center-v2:validation .
       - run: docker image inspect --format '{{.Id}}' stef-match-center-v2:validation
       - run: pnpm test:docker
+      # Independent standard free runners; each container retains its CPU/RAM cap.
       - name: Profile frozen reference and candidate under Free limits
         run: |
           git fetch --depth=1 origin 08962cc374804a5c4b118623a4004d81a54664fb
@@ -56,21 +66,14 @@ jobs:
           ln -s /app/node_modules "$RUNNER_TEMP/reference-profile/node_modules"
           docker run --rm --memory=512m --memory-swap=512m --cpus=0.1 --mount "type=bind,source=$RUNNER_TEMP/reference-profile,target=/baseline,readonly" --mount "type=bind,source=$PWD/scripts,target=/app/scripts,readonly" --mount "type=bind,source=$PWD/tests,target=/app/tests,readonly" --entrypoint node stef-match-center-v2:validation scripts/profile-engine.mjs /baseline
           docker run --rm --memory=512m --memory-swap=512m --cpus=0.1 --mount "type=bind,source=$PWD/scripts,target=/app/scripts,readonly" --mount "type=bind,source=$PWD/tests,target=/app/tests,readonly" --entrypoint node stef-match-center-v2:validation scripts/profile-engine.mjs
-      # Independent resource ceilings, not paid hosting. No cache or artifact storage.
-      - name: Benchmark Render Free - 512 MiB and 0.1 CPU - three runs
-        id: free
+      - name: Benchmark ${{ matrix.memory }} MiB - 0.1 CPU - campaign ${{ matrix.campaign }}
+        id: benchmark
         continue-on-error: true
-        run: node scripts/docker-benchmark.mjs --memory=512 --cpus=0.1 --repetitions=3
-      - name: Diagnostic ceiling 1 GiB - not a hosting recommendation
-        id: diagnostic1
-        continue-on-error: true
-        run: node scripts/docker-benchmark.mjs --memory=1024 --cpus=0.1 --repetitions=1
-      - name: Diagnostic ceiling 2 GiB - not a hosting recommendation
-        id: diagnostic2
-        continue-on-error: true
-        run: node scripts/docker-benchmark.mjs --memory=2048 --cpus=0.1 --repetitions=1
-      - name: Require Free certification success
+        env:
+          V2_BENCHMARK_CAMPAIGN: ${{ matrix.campaign }}
+        run: node scripts/docker-benchmark.mjs --memory=${{ matrix.memory }} --cpus=0.1 --repetitions=1
+      - name: Require functional benchmark success
         if: always()
         env:
-          FREE_RESULT: ${{ steps.free.outcome }}
-        run: test "$FREE_RESULT" = success
+          RESULT: ${{ steps.benchmark.outcome }}
+        run: test "$RESULT" = success
