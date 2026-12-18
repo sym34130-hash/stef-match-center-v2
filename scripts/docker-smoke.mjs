@@ -23,7 +23,10 @@ try {
       try{if((await fetch(base+'/api/health')).ok)return;}catch{/* startup */}
       await new Promise(resolve=>setTimeout(resolve,300));
     }
-    throw Error('Container did not become healthy');
+    console.error(docker('logs',id));
+    console.error('Container state:',docker('inspect','--format','{{json .State}}',id));
+    console.error('Current mapped port:',docker('port',id,'4174/tcp'));
+    throw Error('Container did not become healthy at '+base);
   }
   await ready();
   const health=await(await fetch(base+'/api/health')).json();assert.equal(health.ok,true);assert.equal(health.variant,'v2-pilot');
@@ -37,7 +40,7 @@ try {
   const saved=await fetch(base+'/api/agencies/TST/causerie',{method:'POST',headers:{...headers,'content-type':'application/json'},
     body:JSON.stringify({matchDate:before.match.date,expectedRevision:null,plan:{briefLayoutVersion:2,team:'EQUIPE SYNTHETIQUE',attack:['SAV conservé'],midfield:['Expédition conservée'],defense:['SST conservé']}})});
   assert.equal(saved.status,200,await saved.clone().text());
-  docker('restart',id);await ready();
+  docker('restart',id);const restartBase='http://'+docker('port',id,'4174/tcp').split('\n')[0];console.log('Dynamic port changed after restart:',restartBase!==base);base=restartBase;await ready();
   const after=(await(await fetch(base+'/api/agencies/TST/snapshot',{headers})).json()).snapshot;
   assert.deepEqual(after.summary,before.summary);assert.equal(after.importedAt,before.importedAt);assert.deepEqual(after.yellowCards,before.yellowCards);
   const brief=await(await fetch(base+'/api/agencies/TST/causerie?matchDate='+before.match.date,{headers})).json();assert.equal(brief.plan.team,'EQUIPE SYNTHETIQUE');
