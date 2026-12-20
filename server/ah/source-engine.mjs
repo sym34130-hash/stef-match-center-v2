@@ -176,7 +176,20 @@ function buildConfiguredAhInternal(buffer, config, { loadingTargetSeconds, globa
   const targeted = eligible.filter(row => row.withinTarget).length;
   const warnings = [];
   if (invalid.length) warnings.push("Source rows invalid or ambiguous: official results unavailable");
-  if (ambiguousReceptionKeys.size) warnings.push("Reception position has several travel codes on one operational day; reception-dependent KPI blocked");
+  // Keep the raw ambiguity flags for the engine. Warn only if two distinct
+  // reception trips survive qualification and selection for the same position/day.
+  if (ambiguousReceptionKeys.size) {
+    const selectedTrips = new Map();
+    for (const row of selected) {
+      if (!row.receptionAmbiguous || !row.travelCode) continue;
+      const key = scopedKey(row.serial, row.position);
+      if (selectedTrips.has(key) && selectedTrips.get(key) !== row.travelCode) {
+        warnings.push("Une même position est associée à plusieurs voyages dans les réceptions retenues. Vérifie les codes voyage.");
+        break;
+      }
+      selectedTrips.set(key, row.travelCode);
+    }
+  }
   if (selectedWithoutReference.length) warnings.push("Selected operators absent from reference window");
   return { contractVersion: 1, status: "experimental", agencyCode: config.agencyCode,
     sourceRows, invalid, warnings, qualified,

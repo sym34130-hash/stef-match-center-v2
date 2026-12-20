@@ -33,6 +33,48 @@ test('deux opérations différant sur une seule cellule restent distinctes, mêm
   }
 });
 
+test('des réceptions contradictoires écartées ne déclenchent pas de fausse alerte à l’import ou dans le Coach', () => {
+  const rows = pilotRows();
+  const ref = run(rows).snapshot;
+  for (const [operator, hour, position] of [[rows[0][0], 12, '0'], ['HORS SEUIL', 14, 'P-TEST']]) {
+    const extra = ['V1', 'V2'].map(code => [
+      operator, serial('2026-11-10', hour * 3600), 'DECHG', position, code, '058', 'EX', 0,
+    ]);
+    const {snapshot} = run([...rows, ...extra]);
+    assert.equal(snapshot.summary.sourceRows, rows.length + 2);
+    assert.equal(snapshot.summary.operations, ref.summary.operations);
+    assert.deepEqual(snapshot.validation.warnings, []);
+    assert.equal(snapshot.validation.importReadiness.status, 'complete');
+    assert.deepEqual(snapshot.coach.alerts, ref.coach.alerts);
+    assert.deepEqual(snapshot.operationalScore, ref.operationalScore);
+    assert.deepEqual(snapshot.hourlyPerformance, ref.hourlyPerformance);
+    assert.deepEqual(snapshot.zonageDiagnostic, ref.zonageDiagnostic);
+  }
+});
+
+test('une position liée à deux voyages retenus reste signalée sans annoncer un blocage des KPI', () => {
+  const rows = pilotRows();
+  const other = [...rows[0]];
+  other[4] = 'AUTRE-VOYAGE';
+  const input = [...rows, other];
+  const {snapshot} = run(input);
+  assert.equal(snapshot.zonageDiagnostic.unqualifiableReasons.receptions_contradictoires, 1);
+  assert.match(snapshot.validation.warnings.join(' '), /plusieurs voyages/);
+  assert.doesNotMatch(snapshot.validation.warnings.join(' '), /blocked|bloqu/i);
+  assert.equal(snapshot.validation.importReadiness.status, 'complete');
+
+  // The later reception is discarded by the first-minute rule, leaving just one trip.
+  const later = [...other];
+  later[1] += 60 / 86400;
+  const filtered = run([...rows, later]).snapshot;
+  assert.doesNotMatch(filtered.validation.warnings.join(' '), /plusieurs voyages|blocked|bloqu/i);
+  assert.equal(filtered.candidate.possessionReliability.ambiguous, 1);
+
+  const excluded = run(input, '058', {}, {excludedTravelCodes: [other[4]]}).snapshot;
+  assert.deepEqual(excluded.validation.warnings, []);
+  assert.deepEqual(excluded.operationalScore, run(rows).snapshot.operationalScore);
+});
+
 test('plusieurs services de jour ou de nuit ne sont pas cumulés, même avec une plage réduite', () => {
   for (const [agency,startHour] of [['058',13],['01K',22]]) {
     const blocks = ['2026-11-10','2026-11-11'].map(date=>pilotRows(agency,{date,startHour}));
