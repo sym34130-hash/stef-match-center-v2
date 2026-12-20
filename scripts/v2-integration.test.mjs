@@ -83,6 +83,20 @@ test('V2 native server: A:H import, recalculation, manual state, restart, errors
  const current=await api('/snapshot');const authoritative=await api('/causerie?matchDate='+date);assert.deepEqual(authoritative.plan.attachments,brief.plan.attachments);assert.equal(authoritative.plan.redCards,brief.plan.redCards);assert.equal(authoritative.plan.coach.priority,brief.plan.coach.priority);
  const q=new URLSearchParams({leagueId:'argent',matchDate:current.snapshot.match.date,importedAt:current.snapshot.importedAt,zonageMinutes:'27',loadingSeconds:'142',unloadingSeconds:'52',scoreTargetPercent:'57',causerieRevision:authoritative.causerieRevision??'',scoreRulesRevision:scoreSaved.scoreRulesRevision??'',pdfProfileRevision:''});
  const exportResponse=await fetch(url+'/api/agencies/058/export/match.pdf?'+q,{headers:{'x-access-code':credential('058')}});assert.equal(exportResponse.status,200,exportResponse.status===200?'':await exportResponse.text());assert.equal(Buffer.from(await exportResponse.arrayBuffer()).subarray(0,4).toString(),'%PDF');
+ // Simulate an existing v4 import whose stored list still includes the 13:00 card.
+ const narrow=await api('/time-range',{start:'13:30',end:'22:30'});
+ assert.equal(narrow.status,200);
+ assert.deepEqual(narrow.snapshot.yellowCards.map(c=>c.travelCode),['CHG-FAST']);
+ const stored=path.join(data,'058','latest.json');
+ const old=JSON.stringify({...narrow.snapshot,yellowCards:imported.snapshot.yellowCards,yellowCardAudit:imported.snapshot.yellowCardAudit});
+ await fs.writeFile(stored,old);
+ const scoped=(await api('/snapshot')).snapshot;
+ assert.deepEqual(scoped.yellowCards,narrow.snapshot.yellowCards);
+ assert.deepEqual(scoped.yellowCardAudit.byReason,{temperature:0,loading:1,other:0});
+ assert.equal(scoped.yellowCardAudit.matrix.temperatureCandidates,0);
+ assert.equal(scoped.yellowCardAudit.matrix.loadingCandidates,1);
+ assert.deepEqual(scoped.operationalScore,narrow.snapshot.operationalScore);
+ assert.equal(await fs.readFile(stored,'utf8'),old);
  assert.equal(logs.includes('TypeError'),false,logs);
  }finally{await stop();await fs.rm(dir,{recursive:true,force:true});}
 });

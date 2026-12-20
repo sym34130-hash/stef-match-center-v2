@@ -4,6 +4,7 @@ import './runtime-measurements.mjs';
 import {parsePilotAgencies} from "./pilot-config.mjs";
 import {commitImport,recoverImports} from "./import-storage.mjs";
 import {refreshYellowCards,buildSnapshotFromWorkbook,buildCompositionViewFromWorkbook,renderMatchPdf} from "./calculation-service.mjs";
+import { yellowCardsForPeriod } from "./ah/yellow-cards.mjs";
 import express from "express";
 import multer from "multer";
 import path from "node:path";
@@ -1736,7 +1737,8 @@ async function readLatestSnapshot(agencyCode, requestedCriteria = null) {
         loadingExclusions: persistedLoadingExclusions,
       });
     }
-    return snapshot;
+    // Older v4 snapshots contain all cards. Apply the same display filter without rewriting the import.
+    return yellowCardsForPeriod(snapshot);
   } catch (error) {
     if (error?.code === "ENOENT") return null;
     console.error(`[snapshot:${agencyCode}]`, error);

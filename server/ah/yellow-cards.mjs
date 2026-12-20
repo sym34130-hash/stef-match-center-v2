@@ -21,6 +21,35 @@ export function temperatureObservation(value, cellType) {
   return typeof value === 'number' && Number.isFinite(value) ? 'recorded' : 'invalid';
 }
 
+function countCards(cards) {
+  const temperature = cards.filter(c => c.reason === 'Pas de prise de temp').length;
+  const loading = cards.filter(c => c.reason === 'Chargement à quai').length;
+  return {temperature, loading, other: cards.length - temperature - loading};
+}
+
+// Scope the display only after collective checks and individual attribution.
+// The original card time must not move when the same operator scans again.
+export function yellowCardsForPeriod(snapshot) {
+  const {match, yellowCards, yellowCardAudit: audit} = snapshot;
+  if (!yellowCards?.length || !match?.periodStart || !match.periodEnd || !audit?.matrix) return snapshot;
+  const {periodStart: start, periodEnd: end} = match;
+  const visible = yellowCards.filter(({time}) => {
+    // Both bounds are HH:mm in match time. Include the whole final minute, also overnight.
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time)) return false;
+    const minute = time.slice(0, 5);
+    return start > end ? minute >= start || minute <= end : minute >= start && minute <= end;
+  });
+  if (visible.length === yellowCards.length) return snapshot;
+  const byReason = countCards(visible);
+  return {...snapshot, yellowCards: visible, yellowCardAudit: {
+    ...audit, byReason, matrix: {
+      ...audit.matrix,
+      temperatureCandidates: audit.matrix.temperatureAvailable ? byReason.temperature : null,
+      loadingCandidates: audit.matrix.loadingAvailable ? byReason.loading : null,
+    },
+  }};
+}
+
 export function calculatedCards(engine, {temperatureAvailable, referenceWindow,
   operationalDayStart = '13:00', agencyCode = '', temperatureCellTypes = {}}) {
   const inReference = r => {
@@ -106,14 +135,15 @@ export function calculatedCards(engine, {temperatureAvailable, referenceWindow,
   const unique = [...new Map(cards.map(c => [JSON.stringify([agencyCode, c.operationalDate,
     c.reason, c.travelCode, c.playerName, c.operationType]), c])).values()];
   const incompleteLoading = unresolved.filter(d => d.category === 'loading').length;
+  const byReason = countCards(unique);
   return {cards: unique, unresolved, decisions, audit: {
     source: 'A:H — cartons confirmés et situations non vérifiables', ruleVersion: 'ah-yellow-v4',
     sourceAvailable: true, // Loading is evaluable; availability remains category-specific.
     temperatureSourceAvailable: temperatureAvailable,
     temperatureStatus: temperatureAvailable ? 'available' : 'source-unavailable',
     temperatureRule: 'collective-dechg-travel-day-all-admissible-v1',
-    byReason: {temperature: unique.filter(c => c.reason === 'Pas de prise de temp').length, loading: unique.filter(c => c.reason === 'Chargement à quai').length, other: 0},
-    matrix: {temperatureAvailable, loadingAvailable: true, temperatureCandidates: temperatureAvailable ? unique.filter(c => c.reason === 'Pas de prise de temp').length : null,
-      loadingCandidates: unique.filter(c => c.reason === 'Chargement à quai').length, incompleteTemperature: temperatureAvailable ? unresolved.filter(d => d.category === 'temperature').length : null,
+    byReason,
+    matrix: {temperatureAvailable, loadingAvailable: true, temperatureCandidates: temperatureAvailable ? byReason.temperature : null,
+      loadingCandidates: byReason.loading, incompleteTemperature: temperatureAvailable ? unresolved.filter(d => d.category === 'temperature').length : null,
       incompleteLoading, unlistedCandidates: []}}};
 }

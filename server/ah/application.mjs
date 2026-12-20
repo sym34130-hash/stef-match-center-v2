@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import {operationalWorkbook} from './workbook-source.mjs';
 import {measurePhase} from './performance.mjs';
 import {buildLot11Snapshot} from './snapshot-contract.mjs';
-import {calculatedCards}from './yellow-cards.mjs';
+import {calculatedCards, yellowCardsForPeriod} from './yellow-cards.mjs';
 import {applyHistoricalReception}from './reception.mjs';
 import {historicalArrivalAnnotations}from './arriving-travels.mjs';
 import {evaluateScoreRules,defaultScoreRules}from '../score-rules.mjs';
@@ -197,7 +197,7 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
   const lostDuels=[...groups].map(([travelCode,positions])=>{const rows=result.engine.rows.filter(r=>(r.travelCode||'Non renseigné')===travelCode),first=Math.min(...rows.map(r=>r.serial)),last=Math.max(...rows.map(r=>r.serial));
    const seconds=Math.round((last-first)*86400/positions.length);return {travelCode,agency:positions[0].agencySegment||'Non renseignée',positions:positions.length,time:new Date(Date.UTC(1899,11,30)+Math.round(first*86400)*1000).toISOString().slice(11,19),timePerPosition:`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`};}).sort((a,b)=>b.positions-a.positions||a.travelCode.localeCompare(b.travelCode,'fr')).slice(0,14);
   s.duelQuality={won:s.summary.duelWon,lost:s.summary.duelTotal-s.summary.duelWon,wonPercent:s.summary.duelRate,lostPercent:s.summary.duelRate===null?null:Math.round((100-s.summary.duelRate)*10)/10,lostDuels};
-  const snapshot=normalizeSnapshotContract(s);
+  const snapshot=yellowCardsForPeriod(normalizeSnapshotContract(s));
   const cachedSnapshot = structuredClone(snapshot);
   cache.set(key, cachedSnapshot);
   // An import without a requested period can also serve a later request for
@@ -216,7 +216,7 @@ export function buildCompositionViewFromWorkbook(buffer,sourceName,agency,params
 // Read-time upgrade of discipline only. Existing imports/snapshots/manual data
 // remain untouched on disk; never publish stale v1 sanctions as v2-certified.
 export function refreshLocalYellowCards(snapshot, buffer, agency, exclusions = {}) {
- if(snapshot.yellowCardAudit?.ruleVersion==='ah-yellow-v4')return snapshot;
+ if(snapshot.yellowCardAudit?.ruleVersion==='ah-yellow-v4')return yellowCardsForPeriod(snapshot);
  const period={start:snapshot.match?.periodStart,end:snapshot.match?.periodEnd};
  const result=buffer&&buildSnapshotFromWorkbook(buffer,snapshot.sourceName,agency,{
   ...period,criteria:snapshot.performanceCriteria,...exclusions});

@@ -32,3 +32,36 @@ test('V2 native : cartons, écrans et absence de dépendance à des données pr�
   }
   expect(errors).toEqual([]);
 });
+
+test('V2 : seuls les cartons de la plage active figurent sur la Feuille de match et dans le Coach', async ({page,request},info) => {
+  const agency=({desktop:'P01',tablet:'P02',mobile:'P03'} as Record<string,string>)[info.project.name];
+  await loginPilot(page,request,agency);
+  const match=page.getByRole('button',{name:'02 Feuille de match',exact:true});
+  const panel=page.locator('.yellow-cards-content');
+  const selectPeriod=async (start:string,end:string) => {
+    const form=page.locator('.time-range-control');
+    await form.getByLabel('Début').selectOption(start);
+    await form.getByLabel('Fin').selectOption(end);
+    await form.getByRole('button',{name:'Appliquer'}).click();
+  };
+  await match.click();
+  await expect(panel).toContainText('Température : 1 · Chargement à quai : 1');
+  await selectPeriod('13:30','22:30');
+  await expect(panel).toContainText('Température : 0 · Chargement à quai : 1');
+  await panel.locator('summary').click();
+  await expect(panel.locator('li')).toHaveCount(1);
+  await expect(panel.locator('li')).toContainText('CHG-FAST');
+
+  await page.reload();
+  await page.getByRole('button',{name:'04 Coach',exact:true}).click();
+  const coach=page.locator('.coach-yellow-list');
+  await expect(coach).toContainText('Température : 0 · Chargement à quai : 1');
+  await expect(coach.locator('li')).toHaveCount(1);
+  await expect(coach.locator('li')).toContainText('CHG-FAST');
+  await match.click();
+  await selectPeriod('13:30','15:30');
+  await expect(panel).toContainText('Aucun carton jaune dans la plage active.');
+  await expect(panel.locator('li')).toHaveCount(0);
+  await selectPeriod('13:00','22:30');
+  await expect(panel).toContainText('Température : 1 · Chargement à quai : 1');
+});

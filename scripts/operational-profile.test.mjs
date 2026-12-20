@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
-import { buildSnapshotFromWorkbook } from "../server/ah/application.mjs";
+import { buildSnapshotFromWorkbook, refreshLocalYellowCards } from "../server/ah/application.mjs";
 import { profileCalculation } from "../server/ah/performance.mjs";
-import { headers, pilotRows } from "../tests/fixtures/pilot-workbook.mjs";
+import { headers, pilotRows, serial } from "../tests/fixtures/pilot-workbook.mjs";
 
 function workbook(rows, schema) {
   const values = rows.map(row => schema === "temperature" ? row : row.slice(0, 7));
@@ -27,6 +27,63 @@ function businessFields(s) {
     "unloadingDuelQuality", "zonageDiagnostic",
   ].map(key => [key, s[key]]));
 }
+
+test("yellow cards follow each recipient's original time, including the last selected minute", () => {
+  const rows = pilotRows();
+  const operator = rows[0][0];
+  const at = seconds => serial("2026-11-10", 14 * 3600 + seconds);
+  const add = (name, seconds, trip, temperature = null) =>
+    rows.push([name, at(seconds), "DECHG", "SYN-" + rows.length, trip, "058", "EX", temperature]);
+  // A second admissible operator shares the trip. A later scan must not move the first card.
+  for (let i = 0; i < 70; i++) rows.push(["SECOND", at(i * 180), "ZONAGE", "REF-" + i, "", "058", "EX", null]);
+  add(operator, -1, "SHARED");
+  add(operator, 120, "SHARED");
+  add("SECOND", 0, "SHARED");
+  add(operator, 1859, "END");
+  add(operator, 1860, "AFTER");
+  // A measurement anywhere on the same trip protects everyone, even from a non-qualified operator.
+  add("EXTRA", -60, "EARLY-READING", 0);
+  add(operator, 90, "EARLY-READING");
+  add(operator, 180, "LATE-READING");
+  add("EXTRA", 3600, "LATE-READING", -2);
+  const period = { start: "14:00", end: "14:30" };
+  const narrow = snapshot(rows, "058", "temperature", period);
+  assert.deepEqual(narrow.yellowCards.map(c => [c.travelCode, c.playerName, c.time]), [
+    ["END", operator, "14:30:59"], ["SHARED", "SECOND", "14:00:00"],
+  ]);
+  assert.deepEqual(narrow.yellowCardAudit.byReason, { temperature: 2, loading: 0, other: 0 });
+  assert.equal(narrow.yellowCardAudit.matrix.temperatureCandidates, 2);
+  const full = snapshot(rows, "058", "temperature");
+  assert.equal(full.yellowCards.filter(c => c.travelCode === "SHARED").length, 2);
+  const decisions = s => s.candidate.yellowCardDecisions.filter(d => d.category === "temperature");
+  assert.deepEqual(decisions(narrow), decisions(full));
+  assert.deepEqual(snapshot(rows, "058", "temperature", period).yellowCards, narrow.yellowCards);
+  const legacy = snapshot(rows, "058", "short", period);
+  assert.equal(legacy.yellowCardAudit.matrix.temperatureCandidates, null);
+  assert.deepEqual(legacy.yellowCards, []);
+  assert.deepEqual(businessFields(narrow), businessFields(legacy));
+});
+
+test("yellow cards span midnight without cutting off temperature evidence or moving the day boundary", () => {
+  const rows = pilotRows("01K", { startHour: 22 });
+  const add = (seconds, trip, temperature = null) => rows.push([
+    rows[0][0], serial("2026-11-11", seconds), "DECHG", "NIGHT-" + rows.length, trip, "01K", "EX", temperature,
+  ]);
+  add(-1801, "BEFORE");
+  add(-1800, "START");
+  add(-60, "PROTECTED");
+  add(0, "MIDNIGHT");
+  add(1859, "END");
+  add(1860, "AFTER");
+  add(2400, "PROTECTED", 0);
+  const night = snapshot(rows, "01K", "temperature", { start: "23:30", end: "00:30" });
+  assert.deepEqual(night.yellowCards.map(c => c.time).sort(), ["00:00:00", "00:30:59", "23:30:00"]);
+  assert.ok(night.yellowCards.every(c => c.operationalDate === "2026-11-10"));
+  assert.equal(night.yellowCardAudit.byReason.temperature, 3);
+  const stored = { ...night, yellowCards: [...night.yellowCards, { ...night.yellowCards[0], time: "" }] };
+  assert.deepEqual(refreshLocalYellowCards(stored, null, "01K").yellowCards, night.yellowCards);
+  assert.equal(stored.yellowCards.length, 4);
+});
 
 test("058 dated exclusions use the agency and operating day regardless of column H or the selected window", () => {
   const rows = pilotRows("058", { date: "2026-11-06" });
