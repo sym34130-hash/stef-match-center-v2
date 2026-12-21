@@ -53,6 +53,17 @@ function rejected(callback, status) {
   assert.throws(callback, e => e instanceof MatchExportError && e.status === status);
 }
 
+test("PDF MATCH: both headers show the service date without moving the daily brief", async () => {
+  const match = { ...makeSnapshot("01K").match, serviceDate: "2026-11-09", timeRangeLabel: "00:00 - 06:30" };
+  const model = build("01K", { snapshot: { match },
+    pdfProfile: { dailyBrief: { matchDate: date, priorities: "PRIORITE SYNTHETIQUE" } } });
+  const {text} = await pdfParse(renderMatchPdf(model));
+  assert.equal(text.split("2026-11-09 / 00:00 - 06:30").length - 1, 2);
+  assert.equal(model.match.date, date);
+  assert.equal(model.pdfProfile.dailyBrief.matchDate, date);
+  assert.match(text, /PRIORITE SYNTHETIQUE/);
+});
+
 test("PDF V5: the two-page immersive football identity retains live business data", async () => {
   const model = build("058", { pdfProfile: {
     indicatorIds: ["positions", "arrival", "injuries", "performance"],

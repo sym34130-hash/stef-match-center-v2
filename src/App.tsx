@@ -1427,7 +1427,7 @@ function Kickoff({ snapshot, onGo, onTv }: { snapshot: Snapshot | null; onGo: ()
       <div className="kickoff-scoreboard">
         <span>STEF MATCH CENTER</span>
         <strong>{scoreboardState}</strong>
-        <small>{snapshot.agency.name} - {formatDate(snapshot.match.lastOperation ?? snapshot.match.date)} - {snapshot.match.timeRangeLabel}</small>
+        <small>{snapshot.agency.name} - {formatMatchDate(snapshot.match)} - {snapshot.match.timeRangeLabel}</small>
       </div>
 
       <div className="kickoff-layout">
@@ -2044,7 +2044,7 @@ function MatchSheet({ snapshot, session, causerieRevision, activeLeague, liveSco
                     {PDF_CHART_OPTIONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
                 </label>
-                <h3>Synthèse papier du {snapshot.match.date}</h3>
+                <h3>Synthèse papier du {snapshot.match.serviceDate ?? snapshot.match.date}</h3>
                 <p>Les textes du Brief équipe sont repris automatiquement. Si une rubrique contient uniquement des captures d’écran, sa synthèse papier devient obligatoire : les images ne sont pas interprétées ni insérées dans le PDF.</p>
                 <div className="match-pdf-brief-list">
                   {PDF_BRIEF_OPTIONS.map(([field, label, max]) => {
@@ -2158,7 +2158,7 @@ function MatchSheet({ snapshot, session, causerieRevision, activeLeague, liveSco
           <div>
             <p className="eyebrow">02 - Feuille de match</p>
             <h2>{outcome.title}</h2>
-            <span>{snapshot.agency.name} - Match du {formatDate(snapshot.match.lastOperation ?? snapshot.match.date)} - {snapshot.match.timeRangeLabel}</span>
+            <span>{snapshot.agency.name} - Match du {formatMatchDate(snapshot.match)} - {snapshot.match.timeRangeLabel}</span>
             <ActivePeriodBadge snapshot={snapshot} />
           </div>
           <div className="match-header-actions">
@@ -3198,7 +3198,7 @@ function Composition({ snapshot, session, onPlayer }: { snapshot: Snapshot; sess
         <div>
           <p className="eyebrow">03 - Composition</p>
           <h2>Composition</h2>
-          <span>{snapshot.agency.name} - Match du {formatDate(snapshot.match.lastOperation ?? snapshot.match.date)} - Plage active : {snapshot.match.timeRangeLabel}</span>
+          <span>{snapshot.agency.name} - Match du {formatMatchDate(snapshot.match)} - Plage active : {snapshot.match.timeRangeLabel}</span>
           <small className="composition-period-label" aria-live="polite">Vue affichée : {periodLabel}</small>
           <ActivePeriodBadge snapshot={snapshot} />
         </div>
@@ -3745,7 +3745,7 @@ function Coach({
         <div>
           <p className="eyebrow">04 - Coach</p>
           <h2>Plan d'action du jour</h2>
-          <p>{snapshot.agency.name} · Match du {formatDate(snapshot.match.lastOperation ?? snapshot.match.date)} · {snapshot.match.timeRangeLabel}</p>
+          <p>{snapshot.agency.name} · Match du {formatMatchDate(snapshot.match)} · {snapshot.match.timeRangeLabel}</p>
           <ActivePeriodBadge snapshot={snapshot} />
         </div>
         <div className="coach-decision-header-actions">
@@ -6086,7 +6086,8 @@ function formatPercent(value: number | null | undefined) {
   return Number.isFinite(value) ? `${formatNumber(value as number)}%` : "À renseigner";
 }
 
-function formatDate(value: string) {
+function formatMatchDate(match: Snapshot["match"]) {
+  const value = match.serviceDate ?? match.date;
   return new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Paris" }).format(new Date(value));
 }
 

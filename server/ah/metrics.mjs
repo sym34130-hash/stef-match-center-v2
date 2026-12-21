@@ -1,5 +1,6 @@
 import {measurePhase} from './performance.mjs';
 import { buildConfiguredAh } from "./source-engine.mjs";
+import { comparePositionZonage } from "./numerics.mjs";
 
 const percent = (won, total) => total ? Math.round(won / total * 1000) / 10 : null;
 const clockMinute = serial => Math.floor(Math.round((serial % 1) * 86400) / 60);
@@ -55,18 +56,12 @@ function buildCandidatesFromConfiguredBaseInternal(base, config, {
     ? selectedRows.has(row.sourceRow) : row.retained) && row.position
     && inWindow(row.serial, config.dzReferenceWindow));
   const dzByPosition = new Map([...Map.groupBy(dzRows, row => row.position)]
-    .map(([position, operations]) => {
-      const receptions = operations.filter(row => row.operationType === "DECHG").map(row => clockMinute(row.serial));
-      const zonages = operations.filter(row => row.operationType === "ZONAGE").map(row => clockMinute(row.serial));
-      const firstReception = Math.min(...receptions), firstZonage = Math.min(...zonages);
-      return [position, receptions.length && zonages.length && firstZonage >= firstReception
-        ? (firstZonage - firstReception) * 60 : null];
-    }));
+    .map(([position, operations]) => [position, comparePositionZonage(operations, zonageMinutes)]));
   const scoring = rows.filter(row => row.position && zonedPositions.has(row.position));
   const passRows = scoring.map(row => ({ sourceRow: row.sourceRow, operationType: row.operationType,
     hour: Math.floor(clockMinute(row.serial) / 60), position: row.position,
-    dzSeconds: dzByPosition.get(row.position) ?? null,
-    won: (dzByPosition.get(row.position) ?? Infinity) <= zonageMinutes * 60 }));
+    dzSeconds: dzByPosition.get(row.position)?.seconds ?? null,
+    won: dzByPosition.get(row.position)?.won ?? false }));
   const passed = passRows.filter(row => row.won).length;
   const hourly = [...Map.groupBy(passRows, row => row.hour)]
     .map(([hour, items]) => ({ hour, won: items.filter(item => item.won).length,

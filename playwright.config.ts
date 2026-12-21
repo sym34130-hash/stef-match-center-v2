@@ -7,7 +7,7 @@ import path from "node:path";
 process.env.PLAYWRIGHT_SYNTHETIC_API_PORT = "4388";
 process.env.PLAYWRIGHT_SYNTHETIC_WEB_PORT = "5388";
 const dataDir = path.join(os.tmpdir(), `stef-v2-synthetic-${process.pid}`);
-const agencies = ["058", "059", "060", "P01", "P02", "P03", "P04"].map(code => ({
+const agencies = ["058", "059", "060", "01K", "P01", "P02", "P03", "P04"].map(code => ({
   code, name: `Agence synthétique ${code}`, accessCode: `CI-ONLY-${code}`, canImport: true,
 }));
 export default defineConfig({

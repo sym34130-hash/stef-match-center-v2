@@ -6,6 +6,7 @@ test('V2 native : cartons, écrans et absence de dépendance à des données pr�
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   const agency=({desktop:'P01',tablet:'P02',mobile:'P03'} as Record<string,string>)[info.project.name];
   const snapshot=await loginPilot(page,request,agency);
+  await expect(page.locator('.kickoff-scoreboard small')).toContainText('10/11/2026');
   expect(snapshot.summary.operations).toBe(140);
   expect(snapshot.summary.positions).toBe(100);
   expect(snapshot.operationalScore.indicators).toEqual({passRate:50,loadingPercent:100,unloadingPercent:66.7,possessionPercent:66.7});
@@ -31,6 +32,35 @@ test('V2 native : cartons, écrans et absence de dépendance à des données pr�
     if(name==='05 BRIEF ÉQUIPE')await page.getByRole('button',{name:'Quitter le brief équipe',exact:true}).click();
   }
   expect(errors).toEqual([]);
+});
+
+test('V2 : les quatre en-têtes gardent la date de début du service après minuit', async ({page,request}) => {
+  const {match} = await loginPilot(page,request,'01K',{date:'2026-12-31',startHour:22});
+  expect(match.date).toBe('2026-12-31');
+  expect(match.lastOperation).toMatch(/^2027-01-01T/);
+  const headers = [
+    ["01 Coup d'envoi", '.kickoff-scoreboard'],
+    ['02 Feuille de match', '.match-ceremony-header'],
+    ['03 Composition', '.composition-header'],
+    ['04 Coach', '.coach-decision-header'],
+  ];
+  const visit = (name:string) => page.locator('.sidebar').getByRole('button',{name,exact:true}).click();
+  const checkHeaders = async (period:string) => {
+    for (const [name,selector] of headers) {
+      await visit(name);
+      const line = page.locator(selector).getByText(/31\/12\/2026/);
+      await expect(line).toBeVisible();
+      await expect(line).toContainText(period);
+    }
+  };
+  await checkHeaders('21:30 - 06:30');
+  await visit('02 Feuille de match');
+  const form = page.locator('.time-range-control');
+  await form.getByLabel('Début').selectOption('00:00');
+  await form.getByRole('button',{name:'Appliquer'}).click();
+  await expect(page.locator('.match-ceremony-header')).toContainText('00:00 - 06:30');
+  await page.reload();
+  await checkHeaders('00:00 - 06:30');
 });
 
 test('V2 : seuls les cartons de la plage active figurent sur la Feuille de match et dans le Coach', async ({page,request},info) => {

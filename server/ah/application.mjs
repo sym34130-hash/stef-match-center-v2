@@ -1,5 +1,5 @@
 // Native A:H application engine; preserves the certified calculation contracts.
-import fs from 'node:fs';
+import {baseProfileKey, profiles, withServiceDate} from './service-profile.mjs';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import {operationalWorkbook} from './workbook-source.mjs';
@@ -10,7 +10,6 @@ import {applyHistoricalReception}from './reception.mjs';
 import {historicalArrivalAnnotations}from './arriving-travels.mjs';
 import {evaluateScoreRules,defaultScoreRules}from '../score-rules.mjs';
 import {normalizePerformanceCriteria,normalizeTimeRange,normalizeSnapshotContract,KPI_DICTIONARY_VERSION} from '../match-engine.mjs';
-const profiles=JSON.parse(fs.readFileSync(new URL('../../config/operational-profiles.json',import.meta.url)));
 const cache=new Map();
 export const candidateCacheState=()=>({entries:cache.size,limit:8});
 const iso=d=>new Date(Date.UTC(1899,11,30)+d*86400000).toISOString().slice(0,10);
@@ -94,7 +93,7 @@ function identify(buffer, agency, periodInput) {
   if (!serials.length) throw new Error("Aucune date opérationnelle exploitable.");
 
   const agencyCode = String(agency ?? "").trim().toUpperCase();
-  const baseKey = agencyCode === "01K" ? "montpellier01k" : "agen058old";
+  const baseKey = baseProfileKey(agencyCode);
   const baseProfile = profiles[baseKey];
   const operationalDay = serial => Math.floor(serial - textMinute(baseProfile.operationalDayStart) / 1440);
   // Identify any dated policy in the import, independently of column H or the selected UI window.
@@ -197,7 +196,7 @@ export function buildSnapshotFromWorkbook(buffer,sourceName,agency,params={}){
   const lostDuels=[...groups].map(([travelCode,positions])=>{const rows=result.engine.rows.filter(r=>(r.travelCode||'Non renseigné')===travelCode),first=Math.min(...rows.map(r=>r.serial)),last=Math.max(...rows.map(r=>r.serial));
    const seconds=Math.round((last-first)*86400/positions.length);return {travelCode,agency:positions[0].agencySegment||'Non renseignée',positions:positions.length,time:new Date(Date.UTC(1899,11,30)+Math.round(first*86400)*1000).toISOString().slice(11,19),timePerPosition:`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`};}).sort((a,b)=>b.positions-a.positions||a.travelCode.localeCompare(b.travelCode,'fr')).slice(0,14);
   s.duelQuality={won:s.summary.duelWon,lost:s.summary.duelTotal-s.summary.duelWon,wonPercent:s.summary.duelRate,lostPercent:s.summary.duelRate===null?null:Math.round((100-s.summary.duelRate)*10)/10,lostDuels};
-  const snapshot=yellowCardsForPeriod(normalizeSnapshotContract(s));
+  const snapshot=yellowCardsForPeriod(withServiceDate(normalizeSnapshotContract(s)));
   const cachedSnapshot = structuredClone(snapshot);
   cache.set(key, cachedSnapshot);
   // An import without a requested period can also serve a later request for

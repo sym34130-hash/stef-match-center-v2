@@ -85,6 +85,97 @@ test("yellow cards span midnight without cutting off temperature evidence or mov
   assert.equal(stored.yellowCards.length, 4);
 });
 
+test("the header keeps the service date without changing the saved date of a morning slice", () => {
+  const rows = pilotRows("01K", { date: "2026-12-31", startHour: 22 });
+  const afterMidnight = { start: "00:00", end: "06:30" };
+  const full = snapshot(rows, "01K", "temperature");
+  assert.equal(full.match.date, "2026-12-31");
+  assert.equal(full.match.serviceDate, full.match.date);
+  for (const schema of ["temperature", "short"]) {
+    const morning = snapshot([...rows].reverse(), "01K", schema, afterMidnight);
+    assert.equal(morning.match.serviceDate, full.match.date);
+    assert.equal(morning.match.date, "2027-01-01");
+    assert.equal(morning.match.lastOperation, full.match.lastOperation);
+  }
+  const noCards = snapshot(rows, "01K", "short", { start: "23:00", end: "00:00" });
+  assert.deepEqual(noCards.yellowCards, []);
+  assert.equal(noCards.match.serviceDate, full.match.date);
+  const day = snapshot(pilotRows(), "058", "temperature");
+  assert.equal(day.match.date, "2026-11-10");
+  assert.equal(day.match.serviceDate, undefined);
+});
+
+test("an isolated trace from the previous night cannot issue a card on the active service", () => {
+  const rows = pilotRows("01K", { date: "2026-12-31", startHour: 22 });
+  const first = rows[0][0];
+  const morning = serial("2027-01-01", 3 * 3600 + 37 * 60 + 37);
+  // Same trip, two services. Only the current trip has a reading, outside the selected slice.
+  rows.push([first, morning - 1, "DECHG", "PREV", "SHARED", "01K", "EX", null],
+    [first, morning, "DECHG", "CURRENT", "SHARED", "01K", "EX", null],
+    ["OTHER", morning + 1 / 24, "DECHG", "READING", "SHARED", "01K", "EX", 0],
+    [first, morning + 10 / 86400, "DECHG", "MISSING", "CURRENT-ONLY", "01K", "EX", null]);
+  const full = snapshot(rows, "01K", "temperature");
+  assert.match(full.validation.warnings.join(" "), /isolée/);
+  const decisions = full.candidate.yellowCardDecisions.filter(d => d.travelCode === "SHARED");
+  assert.deepEqual(decisions.map(d => [d.operationalDate, d.status]),
+    [["2026-12-30", "confirmed"], ["2026-12-31", "satisfied"]]);
+  assert.deepEqual(full.yellowCards.map(c => c.travelCode).sort(), ["CHG-FAST", "CURRENT-ONLY", "DECHG-OK"]);
+  assert.deepEqual(full.yellowCardAudit.byReason, { temperature: 2, loading: 1, other: 0 });
+  for (const [start, end] of [["23:30", "04:00"], ["00:00", "06:30"], ["03:30", "04:00"]]) {
+    const s = snapshot([...rows].reverse(), "01K", "temperature", { start, end });
+    assert.equal(s.match.serviceDate, "2026-12-31");
+    const expected = start === "03:30" ? ["CURRENT-ONLY"] : ["CHG-FAST", "CURRENT-ONLY"];
+    assert.deepEqual(s.yellowCards.map(c => c.travelCode).sort(), expected);
+    assert.ok(s.yellowCards.every(c => c.operationalDate === "2026-12-31"));
+    assert.equal(s.yellowCardAudit.matrix.temperatureCandidates, 1);
+    assert.equal(s.yellowCardAudit.matrix.loadingCandidates, expected.length - 1);
+  }
+  const short = snapshot(rows, "01K", "short");
+  assert.deepEqual(short.yellowCards.map(c => c.travelCode), ["CHG-FAST"]);
+  assert.equal(short.yellowCardAudit.matrix.temperatureCandidates, null);
+  assert.deepEqual(businessFields(short), businessFields(full));
+});
+
+test("narrowing to the previous trace alone cannot change the imported night, including on v4 reload", () => {
+  const rows = pilotRows("01K", { startHour: 22 });
+  rows.unshift([rows[0][0], serial("2026-11-10", 3 * 3600 + 37 * 60), "DECHG", "PAST", "PAST", "01K", "EX", null]);
+  const narrow = snapshot(rows, "01K", "temperature", { start: "03:30", end: "04:00" });
+  assert.equal(narrow.summary.sourceRows, rows.length);
+  assert.deepEqual(narrow.yellowCards, []);
+  assert.equal(narrow.yellowCardAudit.matrix.temperatureCandidates, 0);
+  const full = snapshot(rows, "01K", "temperature");
+  const old = structuredClone(full);
+  old.yellowCards.push({ ...full.yellowCards[0], travelCode: "PAST", time: "03:37:00", operationalDate: "2026-11-09" });
+  old.yellowCardAudit.byReason.temperature++;
+  old.yellowCardAudit.matrix.temperatureCandidates++;
+  const refreshed = refreshLocalYellowCards(old, null, "01K");
+  assert.deepEqual(refreshed.yellowCards, full.yellowCards);
+  assert.deepEqual(refreshed.yellowCardAudit, full.yellowCardAudit);
+  assert.equal(old.yellowCards.length, full.yellowCards.length + 1);
+  assert.deepEqual(businessFields(refreshed), businessFields(full));
+});
+
+test("a previous reading cannot excuse a new unloading, even for the same trip and time", () => {
+  const rows = pilotRows("01K", { startHour: 22 });
+  const scan = serial("2026-11-10", 3 * 3600);
+  rows.push([rows[0][0], scan, "DECHG", "YESTERDAY", "REPEAT", "01K", "EX", 0],
+    [rows[0][0], scan + 1, "DECHG", "TODAY", "REPEAT", "01K", "EX", null]);
+  const period = { start: "03:00", end: "03:30" };
+  const morning = snapshot(rows, "01K", "temperature", period);
+  assert.deepEqual(morning.yellowCards.map(c => [c.operationalDate, c.travelCode, c.time]),
+    [["2026-11-10", "REPEAT", "03:00:00"]]);
+  assert.deepEqual(snapshot(rows, "01K", "temperature", { ...period, excludedTravelCodes: ["REPEAT"] }).yellowCards, []);
+  assert.deepEqual(snapshot(rows, "01K", "temperature", period).yellowCards, morning.yellowCards);
+});
+
+test("widening a daytime window to noon keeps cards before the agency's 13:00 boundary", () => {
+  const rows = pilotRows();
+  rows.push([rows[0][0], serial("2026-11-10", 12 * 3600), "DECHG", "EARLY", "EARLY", "058", "EX", null]);
+  const noon = snapshot(rows, "058", "temperature", { start: "12:00", end: "12:30" });
+  assert.deepEqual(noon.yellowCards.map(c => [c.travelCode, c.time]), [["EARLY", "12:00:00"]]);
+  assert.ok(snapshot(rows, "058", "temperature").yellowCards.every(c => c.travelCode !== "EARLY"));
+});
+
 test("058 dated exclusions use the agency and operating day regardless of column H or the selected window", () => {
   const rows = pilotRows("058", { date: "2026-11-06" });
   const sparse = [...rows[0]];

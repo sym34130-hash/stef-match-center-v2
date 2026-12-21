@@ -1,6 +1,7 @@
 // A:H-only discipline safeguards. No changes to KPI populations or arithmetic.
+import {clockMinutes as minutes, excelDay as date, nightServiceDate} from './service-profile.mjs';
+
 const dayMillis = 86400000;
-const epoch = Date.UTC(1899, 11, 30);
 const stamp = serial => Math.round(serial * dayMillis);
 // Keep the historical displayed second; sanction arithmetic below is separate.
 const clock = serial => {
@@ -8,8 +9,6 @@ const clock = serial => {
   return [Math.floor(second / 3600) % 24, Math.floor(second / 60) % 60, second % 60]
     .map(value => String(value).padStart(2, '0')).join(':');
 };
-const date = day => new Date(epoch + day * dayMillis).toISOString().slice(0, 10);
-const minutes = text => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
 const signature = r => JSON.stringify([r.operator, r.serial, r.operationType, r.position,
   r.travelCode, r.agencySegment, r.segmentType, r.temperature]);
 
@@ -33,7 +32,9 @@ export function yellowCardsForPeriod(snapshot) {
   const {match, yellowCards, yellowCardAudit: audit} = snapshot;
   if (!yellowCards?.length || !match?.periodStart || !match.periodEnd || !audit?.matrix) return snapshot;
   const {periodStart: start, periodEnd: end} = match;
-  const visible = yellowCards.filter(({time}) => {
+  const serviceDate = match.serviceDate ?? nightServiceDate(snapshot);
+  const visible = yellowCards.filter(({time, operationalDate}) => {
+    if (serviceDate && operationalDate !== serviceDate) return false;
     // Both bounds are HH:mm in match time. Include the whole final minute, also overnight.
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time)) return false;
     const minute = time.slice(0, 5);

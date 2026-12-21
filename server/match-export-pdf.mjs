@@ -90,7 +90,7 @@ class Page {
     this.text(29, 552, 17, "STEF MATCH CENTER", C.white, true);
     this.text(29, 528, 10, title, C.aqua, true);
     this.text(813, 552, 12, `${m.agency.name} [${m.agency.code}]`, C.white, true, "right");
-    this.text(813, 531, 10, `${m.league.label} / ${m.match.date} / ${m.match.timeRangeLabel}`, C.muted, false, "right");
+    this.text(813, 531, 10, `${m.league.label} / ${m.match.serviceDate ?? m.match.date} / ${m.match.timeRangeLabel}`, C.muted, false, "right");
     this.box(29, 509, 784, 1.4, C.panel2);
     this.box(29, 509, 160, 2.5, C.gold);
     this.box(29, 30, 784, 1, C.panel2);

@@ -212,6 +212,8 @@ export type Snapshot = {
   };
   match: {
     date: string;
+    /** Display date of the night service, including after-midnight selections. */
+    serviceDate?: string;
     legacyDate?: string;
     firstOperation: string | null;
     lastOperation: string | null;
